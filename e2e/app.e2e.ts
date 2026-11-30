@@ -1649,6 +1649,44 @@ test.describe('the right column and the window size (Aki 11/27)', () => {
     expect(Math.abs(save.x + save.width - (measure.x + measure.width))).toBeLessThan(2)
   })
 
+  test('the blood pressure box is never squeezed and the button stays in the block: any width, language and font size', async ({ page }) => {
+    test.setTimeout(120_000)
+    await useFakeAppwrite(page)
+    for (const [language, size] of [['ja', 'medium'], ['en', 'medium'], ['en', 'large']] as const) {
+      await page.goto('/help')
+      await page.evaluate(([l, s]) => {
+        localStorage.setItem('language', l)
+        localStorage.setItem('font-size', s)
+      }, [language, size])
+      await page.goto('/data/3d-analysis')
+      await page.getByLabel(language === 'en' ? 'Learning Name' : '学習名').fill('枠の学習')
+      await page.locator('input[type=file]').setInputFiles({
+        name: 'vessel.stl',
+        mimeType: 'application/octet-stream',
+        buffer: makeStenosisStl(1, 3),
+      })
+      await page.waitForURL('**/data/lesion-measurement/analysis')
+      for (const width of [1024, 1100, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 1000 })
+        await page.waitForTimeout(500)
+        const where = `${language} ${size} at ${width}px`
+        const block = await blockBox(page, 2)
+        const input = (await page.locator('input[type=number]').first().boundingBox())!
+        const button = (await page.getByRole('button', { name: /^(FFRを計算|Calculate FFR)$/ }).boundingBox())!
+        // The box can take a few digits.
+        expect(input.width, where).toBeGreaterThan(40)
+        // The button is inside the block, whole.
+        expect(button.x, where).toBeGreaterThanOrEqual(block.x)
+        expect(button.x + button.width, where).toBeLessThanOrEqual(block.x + block.width + 1)
+        expect(button.y + button.height, where).toBeLessThanOrEqual(block.y + block.height + 1)
+        // Beside the box or under it, never over it.
+        const beside = button.x >= input.x + input.width - 1
+        const under = button.y >= input.y + input.height - 1
+        expect(beside || under, where).toBe(true)
+      }
+    }
+  })
+
   test('the viewer is as tall as the right column at any window size, and comes back to the same size', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await useFakeAppwrite(page)

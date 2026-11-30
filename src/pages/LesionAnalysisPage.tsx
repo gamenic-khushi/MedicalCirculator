@@ -2348,28 +2348,28 @@ function LesionAnalysisPageContent() {
           </div>
         </TabbedBlock>
 
-        {/* 測定: the name, the value and the button on one line while the block is wide enough
-            (its own width, not the window's), the button under them when it is not. */}
+        {/* 測定: the name, the value and the button on one line while the block has room for all
+            three, and the button on a line under them when it has not (a wrapping row, so it
+            holds in any language and font size: the box of the value never gets squeezed to
+            nothing by a long name or button text). The card takes nearly all of the spare room
+            (grow 100 against 1), so the button keeps its own width while it is beside it, and
+            fills the line when it is alone on one. */}
         <TabbedBlock label="測定">
-          <div className="@container flex min-w-0 flex-1 items-center">
-            <div className="flex min-w-0 flex-1 flex-col @[19rem]:flex-row @[19rem]:items-center">
-              <div className="min-w-0 flex-1">
-                <BloodPressureCard value={bloodPressure} onChange={handleBloodPressureChange} />
-              </div>
-              {!viewFrame && (
-                <div className="px-4 pb-4 @[19rem]:p-4 @[19rem]:pl-0">
-                  <button
-                    type="button"
-                    onClick={handleCalculateFfr}
-                    disabled={!canCalculate}
-                    title={disabledReason}
-                    className="w-full whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-medium text-white transition hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 @[19rem]:w-auto"
-                  >
-                    FFRを計算
-                  </button>
-                </div>
-              )}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-3 p-4">
+            <div className="min-w-[13.5rem] grow-[100] basis-0">
+              <BloodPressureCard compact value={bloodPressure} onChange={handleBloodPressureChange} />
             </div>
+            {!viewFrame && (
+              <button
+                type="button"
+                onClick={handleCalculateFfr}
+                disabled={!canCalculate}
+                title={disabledReason}
+                className="grow whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-medium text-white transition hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                FFRを計算
+              </button>
+            )}
           </div>
         </TabbedBlock>
         </div>

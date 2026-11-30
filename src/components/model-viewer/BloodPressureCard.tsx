@@ -4,11 +4,14 @@ interface BloodPressureCardProps {
   value: string
   onChange: (value: string) => void
   onUpdate?: () => void
+  // Without its own padding, and with a box that never gets narrower than a few digits: for a
+  // row that holds the button next to it and wraps it under it when there is no room (Aki 11/27).
+  compact?: boolean
 }
 
-export function BloodPressureCard({ value, onChange, onUpdate }: BloodPressureCardProps) {
+export function BloodPressureCard({ value, onChange, onUpdate, compact = false }: BloodPressureCardProps) {
   return (
-    <div className="p-4">
+    <div className={compact ? '' : 'p-4'}>
       {/* The name and the value share one line (they used to be stacked on two). */}
       <div className="flex items-center gap-3">
         <div className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-gray-900">
@@ -16,7 +19,11 @@ export function BloodPressureCard({ value, onChange, onUpdate }: BloodPressureCa
           血圧
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-amber-100 bg-amber-50/60 px-3 py-2">
+        <div
+          className={`flex flex-1 items-center gap-2 rounded-lg border border-amber-100 bg-amber-50/60 px-3 py-2 ${
+            compact ? 'min-w-[6.5rem]' : 'min-w-0'
+          }`}
+        >
           <input
             type="number"
             value={value}
