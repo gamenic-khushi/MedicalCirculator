@@ -60,7 +60,7 @@ import {
 import { captureViewAsShown } from '@/lib/captureViewAsShown'
 import { computeFfrLabelPosition } from '@/lib/ffrLabelPosition'
 import { captureNameOf, defaultCaptureName } from '@/lib/defaultCaptureName'
-import { editStateForRow, stripUnit, type SavedViewState } from '@/lib/savedViewState'
+import { editStateForRow, stripUnit, type SavedSliceState, type SavedViewState } from '@/lib/savedViewState'
 import { formatSnapshotDate } from '@/lib/formatSnapshotDate'
 import { showReportLoading, writeReport, type ReportCapture } from '@/lib/captureReport'
 import { getFramePicture, loadWithoutPictures } from '@/lib/frameImages'
@@ -368,6 +368,9 @@ function LesionAnalysisPageContent() {
     capturedName?: string
     // The row opened with 編集 has no saved ① ②: they are chosen again.
     pointsNotSaved?: boolean
+    // ③ and the values of 計測値 as they were when 保存 was clicked (rows saved from 2026/11/30 on).
+    slice?: SavedSliceState
+    lesion?: Record<string, string>
   } | null
   const dataRecordId = navigationState?.dataRecordId
   // The folder's saved rows are on their way (shown as such, not as an empty list).
@@ -473,6 +476,11 @@ function LesionAnalysisPageContent() {
   // A saved row is being reopened with 編集 (its model may have to be fetched).
   const [isOpeningSaved, setIsOpeningSaved] = useState(false)
   const [pendingFfrRestore, setPendingFfrRestore] = useState(Boolean(navigationState?.restoreFfr))
+  // ③ and the values are to come back first (see the effect below); the FFR is calculated after them.
+  const [pendingSliceRestore, setPendingSliceRestore] = useState(
+    Boolean(initialAnnotations && (navigationState?.slice || navigationState?.lesion)),
+  )
+  const sliceRestoreStageRef = useRef<'values' | 'aligning' | 'applying'>('values')
   const { toast, showToast, dismissToast } = useToast()
   const { language } = useLanguage()
   // A row without saved ① ② was opened with 編集: say so, once, and where to go on.
@@ -653,12 +661,62 @@ function LesionAnalysisPageContent() {
 
   // After 編集, once the lesion is measured again, the FFR is calculated as it was.
   useEffect(() => {
-    if (!pendingFfrRestore || isMeasuring || measurement) return
+    if (!pendingFfrRestore || pendingSliceRestore || isMeasuring || measurement) return
     if (selectedLesion.stenosisRate === '' || bloodPressure.trim() === '') return
     setPendingFfrRestore(false)
     handleCalculateFfr()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingFfrRestore, isMeasuring, measurement, selectedLesion.stenosisRate])
+  }, [pendingFfrRestore, pendingSliceRestore, isMeasuring, measurement, selectedLesion.stenosisRate])
+
+  // After 編集, the cross-section comes back exactly as it was saved (Aki 11/30), once the lesion
+  // has been measured again: first the values of 計測値 as they were shown (a value corrected by hand
+  // included), then ③ with its aligned view, zoom and depth. The saved camera is put back as it was
+  // (the scissors' own move to the aligned view is stopped), so the cutting plane, the depth and
+  // the cross-section are the saved ones. Rows saved before have neither and open as they did.
+  useEffect(() => {
+    if (!pendingSliceRestore || sliceRestoreStageRef.current === 'applying') return
+    if (sliceRestoreStageRef.current === 'values') {
+      if (isMeasuring || selectedLesion.stenosisRate === '') return
+      if (navigationState?.lesion) {
+        applySelectedLesion({ ...selectedLesion, ...navigationState.lesion } as SelectedLesionFormData, true)
+      }
+      if (navigationState?.slice?.active) {
+        sliceRestoreStageRef.current = 'aligning'
+        handleToolChange('slice')
+        if (navigationState.slice.pan) setSlicePan(true)
+        return
+      }
+      setPendingSliceRestore(false)
+      return
+    }
+    // ③ is on and the scissors has started to align the view: once that move has ended, the depth
+    // and the zoom are put back as the user had them.
+    if (activeTool !== 'slice' || !sliceAligned) return
+    sliceRestoreStageRef.current = 'applying'
+    const slice = navigationState?.slice
+    const camera = navigationState?.cameraState
+    const finish = () => {
+      if (slice) {
+        setDepth(slice.depth)
+        setDepthTouched(slice.depthTouched)
+        setRangeUpdated(slice.rangeUpdated)
+      }
+      setPendingSliceRestore(false)
+    }
+    if (slice && camera && canvasRef.current) {
+      void canvasRef.current.restoreSliceView(camera, slice.depth / 100).then(finish, finish)
+    } else {
+      finish()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSliceRestore, isMeasuring, selectedLesion.stenosisRate, activeTool, sliceAligned])
+
+  // Never hold the FFR back for ever: if the saved view cannot be put back, go on without it.
+  useEffect(() => {
+    if (!pendingSliceRestore) return
+    const timer = window.setTimeout(() => setPendingSliceRestore(false), 30_000)
+    return () => window.clearTimeout(timer)
+  }, [pendingSliceRestore])
 
   // Re-projects any annotation that has a 3D anchor point back onto the
   // screen from the camera's current position — called both continuously
@@ -1776,8 +1834,13 @@ function LesionAnalysisPageContent() {
       }
       const viewState: SavedViewState = {
         annotations: annotations.map(({ id, x, y, worldPoint }) => ({ id, x, y, worldPoint })),
-        cameraState: cameraState ?? canvasRef.current?.getCameraState() ?? null,
+        // The camera as it is now, not the last one reported (it can lag a hair behind): the
+        // aligned view with its zoom and depth is put back from this.
+        cameraState: canvasRef.current?.getCameraState() ?? cameraState ?? null,
         bloodPressure: pa,
+        // ③ as it stands and the values as shown, so 編集 shows the same cross-section (Aki 11/30).
+        slice: { active: activeTool === 'slice', pan: slicePan, depth, depthTouched, rangeUpdated },
+        lesion: { ...selectedLesion },
       }
       let row: LearningContentFrameRow
       try {
@@ -1821,7 +1884,7 @@ function LesionAnalysisPageContent() {
   const measuredKey = `${annotations.map((a) => a.id).join('+')}|${selectedLesion.minCrossSectionArea}`
   // The hint under ④ (Aki 11/26): the lesion is measured, the FFR is not calculated yet.
   const showMeasureHint =
-    !viewFrame && hasMeasurement && !measurement && !pendingFfrRestore && closedHintFor !== measuredKey
+    !viewFrame && hasMeasurement && !measurement && !pendingFfrRestore && !pendingSliceRestore && closedHintFor !== measuredKey
   // The step bar: the step the user is on, and how many are behind them.
   const currentStep: WorkStep = annotations.length === 0 ? 1 : annotations.length === 1 ? 2 : rangeUpdated ? 4 : 3
   const doneUpTo = annotations.length === 0 ? 0 : annotations.length === 1 ? 1 : rangeUpdated ? 3 : 2

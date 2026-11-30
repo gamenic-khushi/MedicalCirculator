@@ -1340,6 +1340,107 @@ test.describe('the saved list (解析結果一覧)', () => {
     await expect(page.getByRole('button', { name: /^④/ })).toBeVisible()
   })
 
+  test('編集 shows ③ and the cross-section exactly as they were saved: the depth, a corrected value, the pictures (Aki 11/30)', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    const fake = await useFakeAppwrite(page)
+    await uploadModel(page, '断面を戻す学習')
+    await measureLesion(page)
+    await page.getByRole('button', { name: /^③/ }).click()
+    const slider = page.getByLabel('奥行き')
+    await expect(slider).toBeVisible({ timeout: 20_000 })
+    // Let the scissors finish laying the vessel along the line (a drag of the slider stops that move).
+    await page.waitForTimeout(2500)
+    await slider.fill('40')
+    // Zoomed in after the depth: the zoom has to come back too.
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: '拡大', exact: true }).click()
+    await page.waitForTimeout(800)
+    await page.getByRole('button', { name: /^④/ }).click()
+    await expect(field(page, '病変近位径')).not.toHaveValue('')
+    await page.waitForTimeout(1500)
+    // A value corrected by hand (after ④, which would measure it again): it must come back as
+    // corrected, not as measured.
+    await field(page, '病変近位径').fill('4.5')
+    await page.locator('input[type=number]').first().fill('100')
+    await page.getByRole('button', { name: 'FFRを計算' }).click()
+    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+
+    // The pictures of 3D狭窄形状プレビュー (縦断面 and 横断面) and the values, as they are now.
+    const shown = () =>
+      page.evaluate(() => {
+        const heading = Array.from(document.querySelectorAll('*')).find(
+          (el) => el.children.length === 0 && el.textContent?.trim() === '3D狭窄形状プレビュー',
+        )
+        let panel = heading?.parentElement ?? null
+        while (panel && !panel.querySelector('svg')) panel = panel.parentElement
+        const inputs = Array.from(document.querySelectorAll('[data-lesion-field] input')).map(
+          (el) => (el as HTMLInputElement).value,
+        )
+        return {
+          pictures: panel ? Array.from(panel.querySelectorAll('svg')).map((svg) => svg.innerHTML) : [],
+          text: panel?.textContent ?? '',
+          inputs,
+        }
+      })
+    await page.waitForTimeout(1500)
+    const before = await shown()
+    expect(before.pictures.length).toBeGreaterThan(0)
+    expect(before.inputs).toContain('4.5')
+
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 20_000 })
+    const kept = JSON.parse(String(fake.rows('learning_content_frames')[0].viewState))
+    expect(kept.slice).toMatchObject({ active: true, depth: 40, rangeUpdated: true })
+    expect(kept.lesion.lesionProximalDiameter).toBe('4.5')
+    expect(kept.cameraState.position).toHaveLength(3)
+
+    // Start over (the scissors is left, the values go), then 編集.
+    await page.getByRole('button', { name: /^① 近位径/ }).click()
+    await expect(field(page, '病変近位径')).toHaveValue('')
+    await page.locator('tbody').getByTitle('保存済みキャプチャを開く').click()
+    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTitle('整列して断面を表示')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('奥行き')).toHaveValue('40')
+    await expect(field(page, '病変近位径')).toHaveValue('4.5')
+    await page.waitForTimeout(2500)
+    const after = await shown()
+    // The same numbers and the same pictures: nothing of the cross-section is lost. The pictures
+    // are compared by their drawing (every shape and text, exactly) and by their coordinates, which
+    // agree to within a twentieth of a unit (the 4th decimal differs, from the floating-point maths).
+    expect(after.inputs).toEqual(before.inputs)
+    expect(after.text).toEqual(before.text)
+    const NUMBER = /-?\d+(?:\.\d+)?(?:e-?\d+)?/g
+    const numbers = (svg: string) => (svg.match(NUMBER) ?? []).map(Number)
+    const skeleton = (svg: string) => svg.replace(NUMBER, '#')
+    expect(after.pictures).toHaveLength(before.pictures.length)
+
+    // Saved again from the reopened work: the camera (turn, zoom and depth), ③, the values and the
+    // points are the ones of the first save.
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect.poll(() => fake.rows('learning_content_frames').length, { timeout: 20_000 }).toBe(2)
+    const rows = fake.rows('learning_content_frames')
+    const again = JSON.parse(String(rows[1].viewState))
+    expect(again.slice).toEqual(kept.slice)
+    expect(again.lesion).toEqual(kept.lesion)
+    for (const key of ['position', 'target'] as const) {
+      kept.cameraState[key].forEach((value: number, i: number) => {
+        expect(Math.abs(value - again.cameraState[key][i])).toBeLessThan(1e-3)
+      })
+    }
+    kept.annotations.forEach((point: { worldPoint: number[] }, i: number) => {
+      point.worldPoint.forEach((value, k) => expect(Math.abs(value - again.annotations[i].worldPoint[k])).toBeLessThan(1e-6))
+    })
+    before.pictures.forEach((svg, i) => {
+      expect(skeleton(after.pictures[i])).toEqual(skeleton(svg))
+      const a = numbers(after.pictures[i])
+      const b = numbers(svg)
+      expect(a).toHaveLength(b.length)
+      // Every coordinate is the same to within a twentieth of a unit (a twentieth of a pixel).
+      expect(Math.max(...a.map((value, k) => Math.abs(value - b[k])))).toBeLessThan(0.05)
+    })
+  })
+
   test('編集 on a row without saved ① ② opens the editable analysis, like a new one (Aki 11/25)', async ({
     page,
   }) => {
@@ -1504,6 +1605,9 @@ test.describe('a model exported in metres', () => {
   test('is shown and measured in mm, like one exported in mm', async ({ page }) => {
     await useFakeAppwrite(page)
     await uploadModel(page, 'メートルの学習', 1000)
+    // The model is enlarged to millimetres and fitted to the view: wait until it has settled, or the
+    // two clicks land on another part of the vessel (a diameter of 1.6 mm, the narrow part, was seen).
+    await page.waitForTimeout(3000)
 
     await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
     const box = (await page.locator('canvas').first().boundingBox())!

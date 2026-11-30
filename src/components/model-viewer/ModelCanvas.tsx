@@ -115,6 +115,11 @@ export interface ModelCanvasHandle {
   // under the crosshair changes as it passes through the model, and so does
   // the cut when the cutting line is not in the middle of the view.
   setDepth: (depth: number) => void
+  // Puts ③ back as it was saved (Aki 11/30): waits for the scissors' move to the aligned view to
+  // end (that is where the cutting plane is set up, as the first time), then does what the user
+  // did: the depth slider to `depth` (0 to 1 of the travel) and the zoom to the distance of the
+  // saved camera. Resolves when that is done.
+  restoreSliceView: (saved: CameraState, depth: number) => Promise<boolean>
   // Diameter of the vessel cut by a vertical plane through the screen column
   // at `xPercent`, as the equivalent circle of the cut's area: the vessel
   // nearest `yPercent` in that column, found on its surface at `point`. Null
@@ -817,6 +822,32 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     if (sliceModeRef.current) scheduleSliceUpdate()
   }
 
+  function restoreSliceView(saved: CameraState, depth: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      let frames = 0
+      const step = () => {
+        const controls = controlsRef.current
+        const camera = controls?.object
+        if (!controls || !camera) {
+          resolve(false)
+          return
+        }
+        // The move to the aligned view is still going (or about to start): wait for its end.
+        if (alignFrameRef.current !== null && frames++ < 600) {
+          requestAnimationFrame(step)
+          return
+        }
+        setDepth(-THREE.MathUtils.clamp(depth, 0, 1))
+        const wanted = new THREE.Vector3(...saved.position).distanceTo(new THREE.Vector3(...saved.target))
+        const distance = camera.position.distanceTo(controls.target)
+        if (wanted > 0 && distance > 0 && Math.abs(wanted / distance - 1) > 1e-6) dolly(wanted / distance)
+        resolve(true)
+      }
+      // After the effect that starts the move has run.
+      requestAnimationFrame(step)
+    })
+  }
+
   function dolly(factor: number) {
     const controls = controlsRef.current
     if (!controls || !controls.enabled) return
@@ -1510,6 +1541,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     },
     alignViewToVessel,
     setDepth,
+    restoreSliceView,
     getPixelsPerUnit: () => {
       const camera = threeStateRef.current?.camera
       const controls = controlsRef.current
