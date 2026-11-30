@@ -31,9 +31,34 @@ async function uploadModel(page: Page, studyName: string, unit = 1, spread = 3) 
     .toBeGreaterThan(200)
 }
 
+// Waits until the 3D picture has stopped changing. The model fades in and is fitted to the view for a
+// moment after the page opens, and a click before that lands on another part of the vessel (seen on a
+// busy PC: a test that clicked at once stalled, and another measured the wrong place).
+async function modelSettled(page: Page) {
+  const picture = () =>
+    page.locator('canvas').first().evaluate((el) => {
+      const small = document.createElement('canvas')
+      small.width = 48
+      small.height = 48
+      const context = small.getContext('2d')!
+      context.drawImage(el as HTMLCanvasElement, 0, 0, 48, 48)
+      return Array.from(context.getImageData(0, 0, 48, 48).data)
+    })
+  let last = await picture()
+  let steady = 0
+  for (let i = 0; i < 60 && steady < 3; i++) {
+    await page.waitForTimeout(200)
+    const now = await picture()
+    const difference = now.reduce((sum, value, k) => sum + Math.abs(value - last[k]), 0) / now.length
+    steady = difference < 0.05 ? steady + 1 : 0
+    last = now
+  }
+}
+
 // Selects ① and ② on the test vessel and waits for the measurement.
 // `choosing`: ① was just clicked to go back (point choosing is already on, a second click would end it).
 async function measureLesion(page: Page, choosing = false) {
+  await modelSettled(page)
   if (!choosing) await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
   const box = (await page.locator('canvas').first().boundingBox())!
   await page.mouse.click(box.x + box.width * 0.37, box.y + box.height * 0.575)
@@ -1227,12 +1252,7 @@ test.describe('the saved list (解析結果一覧)', () => {
   test('a saved row shows the columns in the agreed order', async ({ page }) => {
     const fake = await useFakeAppwrite(page)
     await uploadModel(page, '解析結果一覧の学習')
-    await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
-    const box = (await page.locator('canvas').first().boundingBox())!
-    await page.mouse.click(box.x + box.width * 0.37, box.y + box.height * 0.575)
-    await page.mouse.click(box.x + box.width * 0.63, box.y + box.height * 0.445)
-    await page.getByRole('button', { name: /^④/ }).click()
-    await expect(field(page, '病変近位径')).not.toHaveValue('', { timeout: 40_000 })
+    await measureLesion(page)
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
 
