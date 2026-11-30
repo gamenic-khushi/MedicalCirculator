@@ -1602,6 +1602,74 @@ test.describe('a fixed layout', () => {
   })
 })
 
+test.describe('the right column and the window size (Aki 11/27)', () => {
+  const blockBox = async (page: Page, index: number) =>
+    (await page.locator('[data-block]').nth(index).boundingBox())!
+
+  test('測定 (the blood pressure and FFRを計算) is in the right column under 計測値・形状, 保存 at the bottom right', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await useFakeAppwrite(page)
+    await uploadModel(page, '右の列の学習')
+    await page.waitForTimeout(1000)
+    // Blocks in order: 3Dビュアー, 計測値・形状, 測定, 解析結果一覧.
+    const viewer = await blockBox(page, 0)
+    const values = await blockBox(page, 1)
+    const measure = await blockBox(page, 2)
+    const list = await blockBox(page, 3)
+    expect(measure.x).toBeGreaterThanOrEqual(viewer.x + viewer.width)
+    expect(Math.abs(measure.x - values.x)).toBeLessThan(2)
+    expect(Math.abs(measure.width - values.width)).toBeLessThan(2)
+    expect(measure.y).toBeGreaterThanOrEqual(values.y + values.height)
+    // The viewer and the right column end on the same line, and the list is under both.
+    expect(Math.abs(viewer.y + viewer.height - (measure.y + measure.height))).toBeLessThan(2)
+    expect(list.y).toBeGreaterThan(viewer.y + viewer.height)
+
+    // The name, the value and the button are on one line.
+    const pressure = (await page.locator('input[type=number]').first().boundingBox())!
+    const calculate = (await page.getByRole('button', { name: 'FFRを計算' }).boundingBox())!
+    expect(Math.abs(pressure.y + pressure.height / 2 - (calculate.y + calculate.height / 2))).toBeLessThan(6)
+    expect(calculate.x + calculate.width).toBeLessThanOrEqual(measure.x + measure.width)
+
+    // 保存 is at the right end, under the right column.
+    const save = (await page.getByRole('button', { name: '保存', exact: true }).boundingBox())!
+    expect(save.y).toBeGreaterThanOrEqual(measure.y + measure.height)
+    expect(Math.abs(save.x + save.width - (measure.x + measure.width))).toBeLessThan(2)
+  })
+
+  test('the viewer is as tall as the right column at any window size, and comes back to the same size', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await useFakeAppwrite(page)
+    await uploadModel(page, '大きさを戻す学習')
+    await page.waitForTimeout(1500)
+    const heights = async () => {
+      await page.waitForTimeout(1200)
+      const viewer = await blockBox(page, 0)
+      const values = await blockBox(page, 1)
+      const measure = await blockBox(page, 2)
+      return { viewer: Math.round(viewer.height), column: Math.round(measure.y + measure.height - values.y) }
+    }
+    const start = await heights()
+    expect(Math.abs(start.viewer - start.column)).toBeLessThan(2)
+
+    // A bigger window, then back: the viewer shrinks again (a canvas in the layout kept the
+    // pixel height of the biggest window).
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    const bigger = await heights()
+    expect(Math.abs(bigger.viewer - bigger.column)).toBeLessThan(2)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    expect(await heights()).toEqual(start)
+
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const smaller = await heights()
+    expect(Math.abs(smaller.viewer - smaller.column)).toBeLessThan(2)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    expect(await heights()).toEqual(start)
+    // The 3D picture itself follows its box.
+    const canvas = (await page.locator('canvas').first().boundingBox())!
+    expect(Math.abs(canvas.height - start.viewer)).toBeLessThan(40)
+  })
+})
+
 test.describe('the FFR notice for a short narrowing', () => {
   test('a 狭窄長 under 1 mm is used as 1 mm, with a hint and a message', async ({ page }) => {
     await useFakeAppwrite(page)

@@ -3,11 +3,35 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { useFakeAppwrite } from './support/fakeAppwrite'
 
-// 保存, then 編集 from the folder's list, on a REAL coronary model (the way a user works), checking that
-// ① ② come back as they were (Aki 11/27: "the lesion selection state is not restored"). The
-// folder's stored model is served back from the same file, as the live storage does.
+// 保存, then 編集 from the folder's list, on a REAL coronary model, checking that ① ② come back as they
+// were (Aki 11/27: "the lesion selection state is not restored"). The folder's stored model is served
+// back from the same file, as the live storage does. ① and ② are the two points of the accuracy test
+// (e2e/real-model-accuracy.e2e.ts), given directly instead of by clicks, so that the test does not
+// depend on where the model happens to be drawn in the layout.
 // Skipped on a computer without the model file.
 const FILE = process.env.REAL_STL ?? 'D:/Company work/resized_test_files_mm/NC6_V1P2_KyosakuTest1_mm.stl'
+const P1: [number, number, number] = [191.495, 1002.702, -10.037]
+const P2: [number, number, number] = [198.167, 1005.033, -16.892]
+
+// The app puts a loaded STL in its own frame: the middle of its bounding box moved to the origin, then
+// turned by -90 degrees about X: (x, y, z) -> (x - cx, z - cz, -(y - cy)).
+function inAppFrame(points: [number, number, number][]): [number, number, number][] {
+  const bytes = readFileSync(FILE)
+  const count = bytes.readUInt32LE(80)
+  const low = [Infinity, Infinity, Infinity]
+  const high = [-Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < count; i++) {
+    for (let v = 0; v < 3; v++) {
+      for (let k = 0; k < 3; k++) {
+        const x = bytes.readFloatLE(84 + i * 50 + 12 + v * 12 + k * 4)
+        if (x < low[k]) low[k] = x
+        if (x > high[k]) high[k] = x
+      }
+    }
+  }
+  const [cx, cy, cz] = low.map((l, k) => (l + high[k]) / 2)
+  return points.map(([x, y, z]) => [x - cx, z - cz, -(y - cy)])
+}
 
 function field(page: Page, label: string) {
   return page.locator(`xpath=//span[normalize-space(.)="${label}"]/ancestor::div[@data-lesion-field][1]//input`)
@@ -31,16 +55,36 @@ test.describe('編集 brings back ① ② on a real model', () => {
     await expect(page.getByText('3D狭窄形状プレビュー')).toBeVisible()
     await page.waitForTimeout(4000)
 
-    // ① ② placed by clicking on the vessel, as a user does.
-    await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
-    await page.mouse.click(688, 418)
-    await page.mouse.click(712, 452)
-    await page.getByRole('button', { name: /^④/ }).click()
+    // ① ② and the pressure given the way 編集 gives them; the lesion is measured and the FFR calculated.
+    await page.evaluate(
+      ([p1, p2]) => {
+        const state = window.history.state ?? {}
+        window.history.pushState(
+          {
+            ...state,
+            usr: {
+              ...(state.usr ?? {}),
+              bloodPressure: '100',
+              restoreFfr: true,
+              cameraState: null,
+              annotations: [
+                { id: 'real-1', x: 50, y: 50, worldPoint: p1 },
+                { id: 'real-2', x: 50, y: 50, worldPoint: p2 },
+              ],
+            },
+            key: 'real-start',
+            idx: (state.idx ?? 0) + 1,
+          },
+          '',
+          '/data/lesion-measurement/analysis',
+        )
+        window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+      },
+      inAppFrame([P1, P2]),
+    )
     await expect(field(page, '病変近位径')).not.toHaveValue('', { timeout: 120_000 })
+    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 90_000 })
     const measured = await field(page, '最小断面積').inputValue()
-    await page.locator('input[type=number]').first().fill('100')
-    await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 60_000 })
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 30_000 })
 
@@ -64,7 +108,7 @@ test.describe('編集 brings back ① ② on a real model', () => {
     await expect(field(page, '病変近位径')).not.toHaveValue('', { timeout: 150_000 })
     await expect(field(page, '最小断面積')).toHaveValue(measured, { timeout: 60_000 })
     await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 60_000 })
-    // ① and ② are back on the vessel (their markers are on the screen).
+    // ① and ② are back on the vessel (the next step is on the screen).
     await expect(page.getByRole('button', { name: /^④/ })).toBeVisible()
   })
 })

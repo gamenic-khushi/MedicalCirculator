@@ -2006,6 +2006,10 @@ function LesionAnalysisPageContent() {
               </>
             ) : (
               <>
+                {/* Out of the layout (absolute): a canvas in the flow keeps the pixel height it had
+                    in the biggest window, so the viewer never became smaller again when the
+                    window did (Aki 11/27). The viewer is as tall as the right column instead. */}
+                <div className="absolute inset-0">
                 <ModelCanvas
                   ref={canvasRef}
                   url={validModel!.objectUrl}
@@ -2027,6 +2031,7 @@ function LesionAnalysisPageContent() {
                   onSliceLengthwiseChange={setSliceLengthwise}
                   onModelSize={handleModelSize}
                 />
+                </div>
 
                 {/* Under everything else, so the markers and controls stay visible
                     where the result card reaches them on a narrow view. */}
@@ -2269,8 +2274,11 @@ function LesionAnalysisPageContent() {
           </div>
         </TabbedBlock>
 
+        {/* The right column (Aki 11/27): 計測値・形状, and 測定 (the blood pressure and FFRを計算)
+            under it, so the viewer and this column end at the same line. */}
+        <div className="flex min-w-0 flex-col gap-4">
         {/* 計測値・形状 */}
-        <TabbedBlock label="計測値・形状">
+        <TabbedBlock label="計測値・形状" className="flex-1">
           <div className="flex min-w-0 flex-1 flex-col gap-4 p-4 sm:flex-row lg:flex-col">
           {/* @container: the values go in pairs (two columns) when the block itself is wide enough
               (about 288 px), not by the width of the window: in English the names are longer and
@@ -2372,32 +2380,37 @@ function LesionAnalysisPageContent() {
           />
           </div>
         </TabbedBlock>
+
+        {/* 測定: the name, the value and the button on one line while the block is wide enough
+            (its own width, not the window's), the button under them when it is not. */}
+        <TabbedBlock label="測定">
+          <div className="@container flex min-w-0 flex-1 items-center">
+            <div className="flex min-w-0 flex-1 flex-col @[19rem]:flex-row @[19rem]:items-center">
+              <div className="min-w-0 flex-1">
+                <BloodPressureCard value={bloodPressure} onChange={handleBloodPressureChange} />
+              </div>
+              {!viewFrame && (
+                <div className="px-4 pb-4 @[19rem]:p-4 @[19rem]:pl-0">
+                  <button
+                    type="button"
+                    onClick={handleCalculateFfr}
+                    disabled={!canCalculate}
+                    title={disabledReason}
+                    className="w-full whitespace-nowrap rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2 text-sm font-medium text-white transition hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 @[19rem]:w-auto"
+                  >
+                    FFRを計算
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </TabbedBlock>
+        </div>
       </div>
 
-      {/* 測定 */}
-      <TabbedBlock label="測定" className="mt-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="sm:max-w-sm sm:flex-1">
-            <BloodPressureCard value={bloodPressure} onChange={handleBloodPressureChange} />
-          </div>
-          {!viewFrame && (
-            <div className="p-4 sm:pl-0">
-              <button
-                type="button"
-                onClick={handleCalculateFfr}
-                disabled={!canCalculate}
-                title={disabledReason}
-                className="w-full rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-2 text-sm font-medium text-white transition hover:from-blue-700 hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-              >
-                FFRを計算
-              </button>
-            </div>
-          )}
-        </div>
-      </TabbedBlock>
-
+      {/* 保存 at the right end, under the right column (Aki 11/27). */}
       {!viewFrame && (
-        <div className="mt-4 flex justify-center">
+        <div className="mt-4 flex justify-end">
           <button
             type="button"
             onClick={handleSave}
