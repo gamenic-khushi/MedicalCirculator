@@ -52,6 +52,34 @@ describe('snapshotRows', () => {
   })
 })
 
+describe('the capture list of a folder (Aki 11/30)', () => {
+  // A row of learning_content_frames: the optional values may be missing in an older one.
+  const frame = {
+    upstreamSize: '4.71 mm',
+    downstreamSize: '4.47 mm',
+    pd: '64.9 mmHg',
+    pa: '80 mmHg',
+    stenosisRate: '66 %',
+    mla: '1.92 mm²',
+    mld: '1.56 mm',
+    segmentLength: '2.09 mm',
+    lesionPosition: '中間',
+  }
+
+  it('shows the same values as the 解析結果一覧 for the same capture', () => {
+    expect(snapshotRows(frame)).toEqual(snapshotRows(snapshot))
+  })
+
+  it('shows — for what an older row never had, also an empty rate or area', () => {
+    const old = { upstreamSize: '4 mm', downstreamSize: '4 mm', pd: '60 mmHg', pa: '80 mmHg', stenosisRate: '', mla: '' }
+    const rows = Object.fromEntries(snapshotRows(old))
+    expect(rows['狭窄率']).toBe('—')
+    expect(rows['最小断面積']).toBe('—')
+    expect(rows['最小血管径']).toBe('—')
+    expect(rows['FFR']).toBe('0.75')
+  })
+})
+
 describe('ffrOf', () => {
   it('is — without a usable Pd or Pa', () => {
     expect(ffrOf({ ...snapshot, pa: '—' })).toBe('—')

@@ -1,25 +1,13 @@
 import { FrameImage } from '@/components/common/FrameImage'
 import { Modal } from '@/components/common/Modal'
+import { snapshotRows } from '@/lib/snapshotColumns'
 import type { LearningContentFrame } from '@/types/learningContentFrame'
-
-const ROWS: { key: keyof LearningContentFrame; label: string }[] = [
-  { key: 'upstreamSize', label: '上流血管のサイズ' },
-  { key: 'downstreamSize', label: '下流血管のサイズ' },
-  { key: 'pa', label: 'Pa' },
-  { key: 'pd', label: 'Pd' },
-  { key: 'parameter', label: '〇〇パラメータ' },
-  { key: 'mld', label: '最小血管径 | MLD' },
-  { key: 'mla', label: '最小血管断面積 | MLA' },
-  { key: 'stenosisRate', label: '直径狭窄率' },
-  { key: 'avgDiameter', label: '平均血管径' },
-  { key: 'lumenVolume', label: '血管内腔体積' },
-  { key: 'calcificationVolume', label: '石灰化体積' },
-  { key: 'bifurcationAngle', label: '分岐角度' },
-]
 
 const IMAGE_BACKGROUND =
   'radial-gradient(52.31% 138.94% at 50% 50%, #F3F4F6 28.37%, #E5E7EB 50%, #D1D5DC 100%)'
 
+// The values are the ones of the 解析結果一覧 on the analysis screen and of the capture list, in the
+// same order and under the same names (Aki 11/30).
 export function LearningContentPreviewModal({
   frame,
   onClose,
@@ -41,10 +29,10 @@ export function LearningContentPreviewModal({
         />
 
         <dl className="flex flex-col">
-          {ROWS.map((row) => (
-            <div key={row.key} className="flex items-center justify-between py-1.5">
-              <dt className="text-sm text-gray-500">{row.label}</dt>
-              <dd className="text-sm font-medium text-gray-900">{frame[row.key] || '—'}</dd>
+          {snapshotRows(frame).map(([label, value]) => (
+            <div key={label} className="flex items-center justify-between py-1.5">
+              <dt className="text-sm text-gray-500">{label}</dt>
+              <dd className="text-sm font-medium text-gray-900">{value || '—'}</dd>
             </div>
           ))}
         </dl>

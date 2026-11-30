@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { FrameImage } from '@/components/common/FrameImage'
 import { LoadingState } from '@/components/common/LoadingState'
 import { captureNameOf } from '@/lib/defaultCaptureName'
+import { SNAPSHOT_COLUMNS } from '@/lib/snapshotColumns'
 import type { LearningContentFrame } from '@/types/learningContentFrame'
 
 import { LearningContentPreviewModal } from './LearningContentPreviewModal'
@@ -18,6 +19,15 @@ interface LearningContentTableProps {
   onOpenAnalysis: (frame: LearningContentFrame) => void
   onDelete: (id: string) => void
 }
+
+// The file name and the picture, then the same values as the 解析結果一覧 on the analysis screen,
+// each in a column of the same width (they come from the same SNAPSHOT_COLUMNS, Aki 11/30), then
+// the icons. The headings wrap, so they never run into each other; a list too wide for the space
+// scrolls sideways.
+const NAME_COLUMN = '9rem'
+const PICTURE_COLUMN = '12rem'
+const ACTIONS_COLUMN = '6.5rem'
+const MIN_COLUMN = '5rem'
 
 export function LearningContentTable({
   frames,
@@ -65,17 +75,30 @@ export function LearningContentTable({
   return (
     <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-sm">
+        <table
+          className="w-full table-fixed text-left text-xs"
+          style={{
+            minWidth: `calc(${NAME_COLUMN} + ${PICTURE_COLUMN} + ${ACTIONS_COLUMN} + ${SNAPSHOT_COLUMNS.length} * ${MIN_COLUMN})`,
+          }}
+        >
+          <colgroup>
+            <col style={{ width: NAME_COLUMN }} />
+            <col style={{ width: PICTURE_COLUMN }} />
+            {SNAPSHOT_COLUMNS.map((column) => (
+              <col key={column.label} />
+            ))}
+            <col style={{ width: ACTIONS_COLUMN }} />
+          </colgroup>
           <thead>
-            <tr className="divide-x divide-gray-200 whitespace-nowrap bg-gray-50 text-xs font-medium text-gray-500">
-              <th className="w-40 px-3 py-4">ファイル名</th>
-              <th className="w-56 px-3 py-4">画像</th>
-              <th className="px-3 py-4 text-center">上流血管のサイズ</th>
-              <th className="px-3 py-4 text-center">下流血管のサイズ</th>
-              <th className="px-3 py-4 text-center">Pd</th>
-              <th className="px-3 py-4 text-center">Pa</th>
-              <th className="px-3 py-4 text-center">〇〇パラメータ</th>
-              <th className="w-32 px-3 py-4" />
+            <tr className="divide-x divide-gray-200 bg-gray-50 align-middle font-medium text-gray-500">
+              <th className="px-3 py-4">ファイル名</th>
+              <th className="px-3 py-4">画像</th>
+              {SNAPSHOT_COLUMNS.map((column) => (
+                <th key={column.label} className="break-words px-1 py-4 text-center">
+                  {column.label}
+                </th>
+              ))}
+              <th className="px-3 py-4" />
             </tr>
           </thead>
           <tbody>
@@ -88,7 +111,7 @@ export function LearningContentTable({
                     onChange={(event) => handleFileNameChange(frame.id, event.target.value)}
                     onBlur={() => handleFileNameCommit(frame)}
                     placeholder="ファイル名"
-                    className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-sm text-gray-900 outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white"
+                    className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-xs text-gray-900 outline-none hover:border-gray-200 focus:border-indigo-400 focus:bg-white"
                   />
                 </td>
                 <td className="px-3 py-6">
@@ -96,17 +119,17 @@ export function LearningContentTable({
                     frameId={frame.id}
                     image={frame.image}
                     alt="学習内容"
-                    className="h-36 w-52 rounded-lg bg-black"
+                    className="h-28 w-44 rounded-lg bg-black"
                     imageClassName="h-full w-full object-cover"
                   />
                 </td>
-                <td className="px-3 py-6 text-center text-gray-900">{frame.upstreamSize}</td>
-                <td className="px-3 py-6 text-center text-gray-900">{frame.downstreamSize}</td>
-                <td className="px-3 py-6 text-center text-gray-900">{frame.pd}</td>
-                <td className="px-3 py-6 text-center text-gray-900">{frame.pa}</td>
-                <td className="px-3 py-6 text-center text-gray-900">{frame.parameter}</td>
-                <td className="px-3 py-6">
-                  <div className="flex items-center justify-end gap-2">
+                {SNAPSHOT_COLUMNS.map((column) => (
+                  <td key={column.label} className="px-1 py-6 text-center text-gray-900">
+                    {column.value(frame)}
+                  </td>
+                ))}
+                <td className="px-2 py-6">
+                  <div className="flex items-center justify-center gap-1">
                     <button
                       type="button"
                       onClick={() => setPreviewing(frame)}

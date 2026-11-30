@@ -1441,6 +1441,64 @@ test.describe('the saved list (解析結果一覧)', () => {
     })
   })
 
+  test("the folder's capture list shows the same columns and values as the 解析結果一覧 of the analysis screen (Aki 11/30)", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    const fake = await useFakeAppwrite(page)
+    await uploadModel(page, '列をそろえる学習')
+    await measureLesion(page)
+    await page.locator('input[type=number]').first().fill('100')
+    await page.getByRole('button', { name: 'FFRを計算' }).click()
+    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 20_000 })
+
+    // The headings and the values of the first table on the page, as text.
+    const firstTable = () =>
+      page.evaluate(() => {
+        const table = document.querySelector('table')!
+        const heads = Array.from(table.querySelectorAll('thead th')).map((el) => el.textContent!.trim())
+        const cells = Array.from(table.querySelector('tbody tr')!.querySelectorAll('td')).map((el) =>
+          el.textContent!.trim(),
+        )
+        return { heads, cells }
+      })
+    // 解析結果一覧: 画像, the ten values, 編集, 削除.
+    const analysis = await firstTable()
+    const wantedHeads = analysis.heads.slice(1, 11)
+    const wantedValues = analysis.cells.slice(1, 11)
+    expect(wantedHeads).toEqual([
+      '病変近位径', '病変遠位径', 'Pd', 'Pa', 'FFR', '狭窄率', '最小血管径', '最小断面積', '狭窄長', '病変位置',
+    ])
+    expect(wantedValues.every((value) => value !== '')).toBe(true)
+
+    // The folder's capture list: ファイル名, 画像, the same ten values, the icons.
+    const folderId = String(fake.rows('learning_content_frames')[0].dataRecordId)
+    await page.evaluate((id) => {
+      window.history.pushState({ usr: { dataRecordId: id }, key: 'folder-columns', idx: (window.history.state?.idx ?? 0) + 1 }, '', '/data/learning-content')
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+    }, folderId)
+    await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 20_000 })
+    await page.waitForTimeout(800)
+    const folder = await firstTable()
+    expect(folder.heads.slice(0, 2)).toEqual(['ファイル名', '画像'])
+    expect(folder.heads.slice(2, 12)).toEqual(wantedHeads)
+    expect(folder.cells.slice(2, 12)).toEqual(wantedValues)
+    // The old placeholder headings are gone.
+    expect(folder.heads).not.toContain('〇〇パラメータ')
+    expect(folder.heads).not.toContain('上流血管のサイズ')
+
+    // 表示 shows the same values under the same names.
+    await page.locator('tbody').getByTitle('表示').click()
+    const dialog = page.getByRole('dialog')
+    for (const [i, name] of wantedHeads.entries()) {
+      await expect(dialog.getByText(name, { exact: true })).toBeVisible()
+      await expect(dialog.getByText(wantedValues[i], { exact: true }).first()).toBeVisible()
+    }
+    await expect(dialog.getByText('〇〇パラメータ')).toHaveCount(0)
+  })
+
   test('編集 on a row without saved ① ② opens the editable analysis, like a new one (Aki 11/25)', async ({
     page,
   }) => {
