@@ -23,8 +23,9 @@ async function uploadModel(page: Page, studyName: string, unit = 1, spread = 3) 
 }
 
 // Selects ① and ② on the test vessel and waits for the measurement.
-async function measureLesion(page: Page) {
-  await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
+// `choosing`: ① was just clicked to go back (point choosing is already on, a second click would end it).
+async function measureLesion(page: Page, choosing = false) {
+  if (!choosing) await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
   const box = (await page.locator('canvas').first().boundingBox())!
   await page.mouse.click(box.x + box.width * 0.37, box.y + box.height * 0.575)
   await page.mouse.click(box.x + box.width * 0.63, box.y + box.height * 0.445)
@@ -646,9 +647,9 @@ test.describe('lesion analysis page', () => {
     const atTitle = async (title: string) => (await page.getByTitle(title, { exact: true }).boundingBox())!
 
     // Along the top, left to right, in the order of the work (Aki's wireframe of 11/25):
-    // リセット → ① 近位径 → ② 遠位径 → ③ 病変調整 → ④ 計測, all in the 3D view and on one line.
+    // ① 近位径 → ② 遠位径 → ③ 病変調整 → ④ 計測, all in the 3D view and on one line (the リセット
+    // button that was before them is gone, Aki 11/27).
     const row = [
-      await button('リセット'),
       await button(/^① 近位径/),
       await button(/^② 遠位径/),
       await button(/^③ 病変調整/),
@@ -662,8 +663,9 @@ test.describe('lesion analysis page', () => {
       expect(box.y + box.height).toBeLessThan(view.y + 90)
       expect(box.x + box.width).toBeLessThanOrEqual(view.x + view.width)
     }
-    // Text buttons carry no icon (Aki 11/25): リセット is only its word.
-    await expect(page.getByRole('button', { name: 'リセット', exact: true }).locator('svg')).toHaveCount(0)
+    // No リセット button (Aki 11/27: no need).
+    await expect(page.getByRole('button', { name: 'リセット' })).toHaveCount(0)
+    await expect(page.getByTitle('リセットして選択をやり直す')).toHaveCount(0)
     // The old names are gone from the top row, and the single turn / move button is gone
     // from the right column (Aki 11/25: 回転 / 移動 are under ①, see the next test).
     await expect(page.getByRole('button', { name: /病変指定|整列|測定範囲を更新/ })).toHaveCount(0)
@@ -679,7 +681,7 @@ test.describe('lesion analysis page', () => {
     expect(Math.abs(gaps[0] - gaps[1])).toBeLessThan(1)
     expect(gaps[0]).toBeGreaterThan(2)
     expect(column[0].x).toBeGreaterThan(view.x + view.width * 0.9)
-    expect(row[4].y).toBeLessThan(view.y + 90)
+    expect(row[3].y).toBeLessThan(view.y + 90)
 
     // The ① ② swap button is gone (Aki 11/26: no longer needed), also once both points are chosen.
     await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
@@ -741,9 +743,9 @@ test.describe('lesion analysis page', () => {
     await hint.locator('xpath=ancestor::div[@role="status"][1]').getByRole('button', { name: 'ヒントを閉じる' }).click()
     await expect(hint).toHaveCount(0)
     // A new measurement shows it again; calculating the FFR takes it away.
-    await page.getByRole('button', { name: 'リセット' }).click()
+    await page.getByRole('button', { name: /^① 近位径/ }).click()
     await expect(hint).toHaveCount(0)
-    await measureLesion(page)
+    await measureLesion(page, true)
     await expect(hint).toBeVisible()
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
@@ -1126,59 +1128,70 @@ test.describe('the side menu (Aki 11/25)', () => {
   })
 })
 
-test.describe('the reset button (Aki 11/24)', () => {
-  test('restores everything: the view (turn, position, zoom), the scissors, the lines, the depth', async ({ page }) => {
+test.describe('no reset button, and 回転 / 移動 do not glow (Aki 11/27)', () => {
+  test('there is no リセット button; ① goes back, leaving ③ and emptying the values', async ({ page }) => {
     await useFakeAppwrite(page)
-    await uploadModel(page, 'リセットの学習')
-    const canvas = page.locator('canvas').first()
-    // The picture the 3D canvas draws (not the buttons over it), as a small copy, once it
-    // has stopped changing (the model fades in); two pictures are the same when they
-    // differ by next to nothing.
-    const picture = () =>
-      canvas.evaluate((el) => {
-        const small = document.createElement('canvas')
-        small.width = 48
-        small.height = 48
-        const context = small.getContext('2d')!
-        context.drawImage(el as HTMLCanvasElement, 0, 0, 48, 48)
-        return Array.from(context.getImageData(0, 0, 48, 48).data)
-      })
-    const difference = (a: number[], b: number[]) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / a.length
-    const settled = async () => {
-      let last = await picture()
-      for (let i = 0; i < 30; i++) {
-        await page.waitForTimeout(200)
-        const now = await picture()
-        if (difference(now, last) < 0.05) return now
-        last = now
-      }
-      return last
-    }
-    const start = await settled()
+    await uploadModel(page, 'リセットなしの学習')
+    await expect(page.getByRole('button', { name: 'リセット' })).toHaveCount(0)
 
-    // Zoom, turn, then align and slide the depth and the lines.
-    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '拡大', exact: true }).click()
-    const box = (await canvas.boundingBox())!
-    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5)
-    await page.mouse.down()
-    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.45, { steps: 8 })
-    await page.mouse.up()
     await measureLesion(page)
     await page.getByTitle('整列して断面を表示').click()
     const slider = page.getByLabel('奥行き')
     await expect(slider).toBeVisible()
     await slider.fill('40')
-    expect(difference(await settled(), start)).toBeGreaterThan(3)
 
-    await page.getByTitle('リセットして選択をやり直す').click()
-
-    // The scissors is off, nothing is aligned, the values are empty, the view is as it began.
+    // ① takes the work back to the start: the scissors is left, the values are empty.
+    await page.getByRole('button', { name: /^① 近位径/ }).click()
     await expect(slider).toHaveCount(0)
     await expect(page.getByTitle('整列して断面を表示')).toHaveAttribute('aria-pressed', 'false')
     await expect(field(page, '病変近位径')).toHaveValue('')
-    await expect(async () => {
-      expect(difference(await settled(), start)).toBeLessThan(1)
-    }).toPass({ timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'リセット' })).toHaveCount(0)
+  })
+
+  test('回転 and 移動 look the same, neither lit like the guidance; the one that is on has a dark outline', async ({ page }) => {
+    await useFakeAppwrite(page)
+    await uploadModel(page, '光らない学習')
+    await expect
+      .poll(async () => (await page.locator('canvas').first().boundingBox())?.width ?? 0)
+      .toBeGreaterThan(500)
+    const rotate = page.getByRole('button', { name: '回転', exact: true })
+    const move = page.getByRole('button', { name: '移動', exact: true })
+    await page.getByRole('button', { name: /^① 近位径/ }).click()
+    await expect(rotate).toBeVisible()
+    await rotate.click()
+    await expect(rotate).toHaveAttribute('aria-pressed', 'true')
+    // The pointer is off the buttons, so a hover tint does not count as their look.
+    await page.mouse.move(5, 5)
+    await page.waitForTimeout(400)
+
+    const look = (locator: typeof rotate) =>
+      locator.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return {
+          background: style.backgroundColor,
+          border: style.borderTopColor,
+          guided: el.hasAttribute('data-guided') || el.classList.contains('guide-glow'),
+        }
+      })
+    const on = await look(rotate)
+    const off = await look(move)
+    // The same fill (white), and neither glows; only the outline tells which one is on.
+    expect(on.background).toBe(off.background)
+    expect(on.guided).toBe(false)
+    expect(off.guided).toBe(false)
+    expect(on.border).not.toBe(off.border)
+    // Not the blue tint of the step that is lit.
+    const first = await page.getByRole('button', { name: /^① 近位径/ }).evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(on.background).not.toBe(first)
+
+    await move.click()
+    await expect(move).toHaveAttribute('aria-pressed', 'true')
+    await page.mouse.move(5, 5)
+    await page.waitForTimeout(400)
+    const nowOn = await look(move)
+    const nowOff = await look(rotate)
+    expect(nowOn.background).toBe(nowOff.background)
+    expect(nowOn.border).not.toBe(nowOff.border)
   })
 })
 
@@ -1306,7 +1319,7 @@ test.describe('the saved list (解析結果一覧)', () => {
 
     // Start over, then 編集: the selection, the values and the FFR come back, and the
     // page is the live analysis (not a 保存済みキャプチャ), so it can be edited on.
-    await page.getByTitle('リセットして選択をやり直す').click()
+    await page.getByRole('button', { name: /^① 近位径/ }).click()
     await expect(field(page, '病変近位径')).toHaveValue('')
     await page.locator('tbody').getByTitle('保存済みキャプチャを開く').click()
     await expect(field(page, '病変近位径')).toHaveValue(measured, { timeout: 40_000 })
@@ -1337,7 +1350,7 @@ test.describe('the saved list (解析結果一覧)', () => {
     // An older row (or one saved by a database without the viewState column) has no ① ②.
     delete fake.rows('learning_content_frames')[0].viewState
 
-    await page.getByTitle('リセットして選択をやり直す').click()
+    await page.getByRole('button', { name: /^① 近位径/ }).click()
     await page.locator('tbody').getByTitle('保存済みキャプチャを開く').click()
     // Not a read-only saved capture: the same steps as a new analysis, the blood pressure of
     // the row is in, and a notice says that ① ② are to be chosen again.

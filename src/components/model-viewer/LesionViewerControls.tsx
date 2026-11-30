@@ -39,7 +39,6 @@ interface LesionViewerControlsProps {
   onStep: (step: WorkStep) => void
   // 回転 / 移動: leaves the choosing of a point and sets what dragging does.
   onViewTool: (tool: 'rotate' | 'pan') => void
-  onReset: () => void
   onZoomIn: () => void
   onZoomOut: () => void
   onToggleFullscreen: () => void
@@ -70,7 +69,9 @@ interface ViewToolButtonProps {
   onClick: () => void
 }
 
-// 回転 / 移動: what dragging on the model does; the one that is on is lit.
+// 回転 / 移動: what dragging on the model does. The one that is on is marked by a dark outline
+// and text, not by the blue tint of the step that glows (Aki 11/27: the tinted 回転 looked as if
+// it glowed with ①; neither of the two may look like the guidance), so both are white.
 function ViewToolButton({ label, title, pressed, onClick }: ViewToolButtonProps) {
   return (
     <button
@@ -78,10 +79,8 @@ function ViewToolButton({ label, title, pressed, onClick }: ViewToolButtonProps)
       onClick={onClick}
       title={title}
       aria-pressed={pressed}
-      className={`flex items-center justify-center rounded-full border px-3 py-1.5 text-xs font-medium shadow-sm transition ${
-        pressed
-          ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
-          : 'border-gray-100 bg-white text-gray-600 hover:bg-gray-50'
+      className={`flex items-center justify-center rounded-full border bg-white px-3 py-1.5 text-xs font-medium shadow-sm transition hover:bg-gray-50 ${
+        pressed ? 'border-gray-500 text-gray-900' : 'border-gray-100 text-gray-600'
       }`}
     >
       {label}
@@ -136,7 +135,7 @@ function StepButton({ step, label, caption, title, currentStep, doneUpTo, enable
 
 /**
  * The controls over the 3D view of the lesion page, laid out as Aki's wireframe of
- * 2026/11/25: along the top リセット and the four steps ① 近位径（病変始点）→ ② 遠位径
+ * 2026/11/25: along the top the four steps (リセット before them was taken out on 2026/11/27) ① 近位径（病変始点）→ ② 遠位径
  * （病変終点）→ ③ 病変調整 → ④ 計測; down the right ＋ ／ －, 全画面 (the 奥行きスライダー, once ③ is on, is placed in
  * an empty spot of the view by the page; the ① ② swap button was taken out on 2026/11/26: Aki, no longer needed). A step
  * already done can be clicked to go back to it. Everything here is tagged data-ffr-keep-clear: left
@@ -153,7 +152,6 @@ export function LesionViewerControls({
   readOnly = false,
   onStep,
   onViewTool,
-  onReset,
   onZoomIn,
   onZoomOut,
   onToggleFullscreen,
@@ -169,19 +167,8 @@ export function LesionViewerControls({
       {/* z-10: over the slice lines' drag handles, which run the full height of the view. */}
       <div data-ffr-keep-clear className="absolute left-4 top-4 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-start gap-2">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-          {/* Back to the start: the points, the lines and the view. */}
-          <button
-            type="button"
-            onClick={onReset}
-            title="リセットして選択をやり直す"
-            className="flex items-center gap-1.5 rounded-full border border-gray-100 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 shadow-sm transition hover:bg-gray-50"
-          >
-            リセット
-          </button>
-
-          <StepArrow />
-
-          {/* ① the lesion's first point (the start, nearer the heart). */}
+          {/* ① the lesion's first point (the start, nearer the heart). The リセット button that
+              was before it is gone (Aki 11/27: no need); ① itself goes back to choosing again. */}
           <div className="relative">
             <StepButton
               {...common}
