@@ -20,6 +20,15 @@ async function uploadModel(page: Page, studyName: string, unit = 1, spread = 3) 
   })
   await page.waitForURL('**/data/lesion-measurement/analysis')
   await expect(page.getByText('3D狭窄形状プレビュー')).toBeVisible()
+  // The 3D canvas starts at its default size (300 x 150) and is resized a moment later; a test that
+  // clicks at a share of its box before that clicks in the wrong place. On a busy computer the
+  // moment can be long, so wait for the real size first.
+  await expect
+    .poll(async () => {
+      const box = await page.locator('canvas').first().boundingBox()
+      return box ? Math.min(box.width, box.height) : 0
+    })
+    .toBeGreaterThan(200)
 }
 
 // Selects ① and ② on the test vessel and waits for the measurement.
