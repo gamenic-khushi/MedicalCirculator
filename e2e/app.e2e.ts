@@ -29,6 +29,9 @@ async function uploadModel(page: Page, studyName: string, unit = 1, spread = 3) 
       return box ? Math.min(box.width, box.height) : 0
     })
     .toBeGreaterThan(200)
+  // And until the model has stopped moving into its place: every test that clicks in the 3D view
+  // starts from here (one of them stalled on a busy PC when it clicked before that).
+  await modelSettled(page)
 }
 
 // Waits until the 3D picture has stopped changing. The model fades in and is fitted to the view for a
