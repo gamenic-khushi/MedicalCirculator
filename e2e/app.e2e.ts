@@ -533,6 +533,64 @@ test.describe('upload page', () => {
     await expect.poll(savedFolder).toBeTruthy()
     expect(savedFolder()?.file).toBe('vessel.stl')
   })
+
+  // Aki 12/07: ① and ② were sometimes cleared on their own shortly after a model was loaded.
+  // The page used to open at once and open again when the (slow) upload was done, and the
+  // second opening started the analysis screen afresh. Now it opens once, after the upload.
+  test('a slow upload does not clear ① and ② chosen after the page opened', async ({ page }) => {
+    await useFakeAppwrite(page)
+    await page.route('**/storage/buckets/**/files', async (route) => {
+      if (route.request().method() === 'POST') await new Promise((resolve) => setTimeout(resolve, 4000))
+      return route.fallback()
+    })
+    await page.goto('/data/3d-analysis')
+    await page.getByLabel('学習名').fill('遅いアップロード')
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'vessel.stl',
+      mimeType: 'application/octet-stream',
+      buffer: makeStenosisStl(1, 3),
+    })
+    // While the file is being stored the upload page stays, with the loading message.
+    await expect(page.getByText('3Dモデルを読み込んでいます...')).toBeVisible()
+    await expect(page).toHaveURL(/\/data\/3d-analysis$/)
+    await page.waitForURL('**/data/lesion-measurement/analysis')
+    await expect(page.getByText('3D狭窄形状プレビュー')).toBeVisible()
+    await expect
+      .poll(async () => (await page.locator('canvas').first().boundingBox())?.width ?? 0)
+      .toBeGreaterThan(400)
+    await modelSettled(page)
+    await page.getByTitle('病変の始点（心臓に近い側）を選択').click()
+    const box = (await page.locator('canvas').first().boundingBox())!
+    await page.mouse.click(box.x + box.width * 0.37, box.y + box.height * 0.575)
+    await page.mouse.click(box.x + box.width * 0.63, box.y + box.height * 0.445)
+    const markers = page.locator('div.absolute.rounded-full', { hasText: /^[12]$/ })
+    await expect(markers).toHaveCount(2)
+    // Well past the moment the second opening used to happen.
+    await page.waitForTimeout(4000)
+    await expect(markers).toHaveCount(2)
+  })
+
+  test('a failed upload stays on the upload page with a message', async ({ page }) => {
+    await useFakeAppwrite(page)
+    await page.route('**/storage/buckets/**/files', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 500,
+            headers: { 'access-control-allow-origin': 'http://localhost:4173', 'access-control-allow-credentials': 'true' },
+            body: '{"message":"boom","code":500}',
+          })
+        : route.fallback(),
+    )
+    await page.goto('/data/3d-analysis')
+    await page.getByLabel('学習名').fill('失敗')
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'vessel.stl',
+      mimeType: 'application/octet-stream',
+      buffer: makeStenosisStl(1, 3),
+    })
+    await expect(page.getByText('データの読み込みに失敗しました')).toBeVisible()
+    await expect(page).toHaveURL(/\/data\/3d-analysis$/)
+  })
 })
 
 test.describe('lesion analysis page', () => {

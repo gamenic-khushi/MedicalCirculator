@@ -1,9 +1,14 @@
 import type { Models } from 'appwrite'
+import { AnimatePresence } from 'motion/react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
+import { LoadingOverlay } from '@/components/common/LoadingOverlay'
+import { Toast } from '@/components/common/Toast'
 import { useAuth } from '@/hooks/useAuth'
 import { useModel3D } from '@/hooks/useModel3D'
+import { useToast } from '@/hooks/useToast'
+import { LOAD_FAILED, LOADING_MODEL } from '@/lib/messages'
 import { appwriteConfig } from '@/services/appwrite/config'
 import { databaseService } from '@/services/appwrite/database'
 import { storageService } from '@/services/appwrite/storage'
@@ -41,8 +46,13 @@ export function ThreeDAnalysisPage({
   const [askedWithoutName, setAskedWithoutName] = useState(false)
   const nameMissing = askedWithoutName && !studyName.trim()
 
+  // A file is being stored: the viewer opens only when that is done (see loadFile).
+  const uploadingRef = useRef(false)
+  const [isUploading, setIsUploading] = useState(false)
+  const { toast, showToast } = useToast()
+
   useEffect(() => {
-    if (model) navigate(viewerPath, { replace: true, state: { dataRecordId } })
+    if (model && !uploadingRef.current) navigate(viewerPath, { replace: true, state: { dataRecordId } })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, navigate, viewerPath])
 
@@ -54,23 +64,39 @@ export function ThreeDAnalysisPage({
     return false
   }
 
+  // The viewer opens once, after the file is stored and its folder row exists. It used to
+  // open at once and then again when the upload was done; the second opening starts the
+  // analysis screen afresh, so ① and ② chosen in between (an upload takes seconds on a slow
+  // connection) were cleared on their own (Aki 12/07).
   async function loadFile(file: File) {
+    if (uploadingRef.current) return
     const resolvedStudyName = studyName.trim()
-    setModel(createModel3DFile(file, { folder: DEFAULT_FOLDER, studyName: resolvedStudyName }))
 
     let resolvedDataRecordId = dataRecordId
     if (!resolvedDataRecordId) {
-      const uploadedFile = await storageService.upload(appwriteConfig.bucketId, file)
-      const row = await databaseService.create<DataRecordRow>('data_records', {
-        date: todayDisplayDate(),
-        category: resolvedStudyName,
-        file: file.name,
-        owner: user?.name || user?.email || '',
-        modelFileId: uploadedFile.$id,
-      })
-      resolvedDataRecordId = row.$id
+      uploadingRef.current = true
+      setIsUploading(true)
+      try {
+        const uploadedFile = await storageService.upload(appwriteConfig.bucketId, file)
+        const row = await databaseService.create<DataRecordRow>('data_records', {
+          date: todayDisplayDate(),
+          category: resolvedStudyName,
+          file: file.name,
+          owner: user?.name || user?.email || '',
+          modelFileId: uploadedFile.$id,
+        })
+        resolvedDataRecordId = row.$id
+      } catch (error) {
+        console.error(error)
+        uploadingRef.current = false
+        setIsUploading(false)
+        showToast(LOAD_FAILED, 'error')
+        return
+      }
     }
 
+    uploadingRef.current = true
+    setModel(createModel3DFile(file, { folder: DEFAULT_FOLDER, studyName: resolvedStudyName }))
     navigate(viewerPath, { state: { dataRecordId: resolvedDataRecordId } })
   }
 
@@ -138,6 +164,9 @@ export function ThreeDAnalysisPage({
           }}
         />
       </div>
+
+      <AnimatePresence>{isUploading && <LoadingOverlay message={LOADING_MODEL} />}</AnimatePresence>
+      {toast && <Toast message={toast.message} variant={toast.variant} />}
     </div>
   )
 }
