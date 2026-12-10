@@ -115,6 +115,72 @@ test.describe('folder list (3D解析)', () => {
     await expect(page.locator('tbody tr').first()).toContainText('作ったばかりのフォルダ')
   })
 
+  // Aki 12/09: 複製 made a folder with the same name and nothing in it.
+  test('複製 makes a new folder with its own copy of every capture', async ({ page }) => {
+    const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+    const frame = (id: string, folder: string, upstream: string) => ({
+      $id: id,
+      dataRecordId: folder,
+      image,
+      fileName: `name ${upstream}`,
+      upstreamSize: upstream,
+      downstreamSize: '4 mm',
+      pa: '100 mmHg',
+      pd: '80 mmHg',
+      parameter: '20 mmHg',
+      viewState: `{"bloodPressure":"100","from":"${id}"}`,
+    })
+    const fake = await useFakeAppwrite(page, {
+      tables: {
+        learning_content_frames: [
+          frame('a1', 'record-a', '11 mm'),
+          frame('a2', 'record-a', '12 mm'),
+          frame('a3', 'record-a', '13 mm'),
+          frame('b1', 'record-b', '21 mm'),
+        ],
+      },
+    })
+    await page.goto('/data')
+    await expect(page.locator('tbody tr')).toHaveCount(2)
+    await page
+      .locator('tbody tr', { hasText: 'テスト用の学習 A' })
+      .getByTitle('複製')
+      .click()
+
+    // The copy is a third folder, on top, with the same name.
+    await expect(page.locator('tbody tr')).toHaveCount(3)
+    await expect(page.locator('tbody tr').first()).toContainText('テスト用の学習 A')
+    const records = fake.rows('data_records')
+    expect(records).toHaveLength(3)
+    const copy = records.find((row) => row.$id !== 'record-a' && row.$id !== 'record-b')!
+
+    // Three captures went with it, in the same order, with their picture and saved view; the
+    // originals (and the other folder's capture) are untouched.
+    const frames = fake.rows('learning_content_frames')
+    expect(frames).toHaveLength(7)
+    const copied = frames.filter((row) => row.dataRecordId === copy.$id)
+    expect(copied.map((row) => row.upstreamSize)).toEqual(['11 mm', '12 mm', '13 mm'])
+    for (const row of copied) {
+      expect(row.image).toBe(image)
+      expect(row.viewState).toContain('"bloodPressure":"100"')
+      expect(['a1', 'a2', 'a3']).not.toContain(row.$id)
+    }
+    expect(frames.filter((row) => row.dataRecordId === 'record-a')).toHaveLength(3)
+    expect(frames.filter((row) => row.dataRecordId === 'record-b')).toHaveLength(1)
+
+    // And the copy's own list shows them.
+    await page.evaluate((id) => {
+      window.history.pushState(
+        { usr: { dataRecordId: id }, key: 'copy', idx: (window.history.state?.idx ?? 0) + 1 },
+        '',
+        '/data/learning-content',
+      )
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+    }, copy.$id)
+    await expect(page.locator('tbody tr')).toHaveCount(3)
+    await expect(page.locator('tbody')).toContainText('12 mm')
+  })
+
   test("a folder's ✏️ list shows only the captures saved in that folder", async ({ page }) => {
     const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
     const frame = (id: string, folder: string, upstream: string) => ({

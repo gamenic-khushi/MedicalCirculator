@@ -1,15 +1,17 @@
 import type { Models } from 'appwrite'
 import { AnimatePresence } from 'motion/react'
 import { Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Toast } from '@/components/common/Toast'
+import { LoadingOverlay } from '@/components/common/LoadingOverlay'
 import { LoadingState } from '@/components/common/LoadingState'
 import { DataRecordTable } from '@/components/data/DataRecordTable'
 import { useModel3D } from '@/hooks/useModel3D'
 import { useToast } from '@/hooks/useToast'
-import { DELETE_FAILED, LOAD_FAILED, SAVE_FAILED } from '@/lib/messages'
+import { duplicateFolder } from '@/lib/duplicateFolder'
+import { DELETE_FAILED, LOAD_FAILED, LOADING_DATA, SAVE_FAILED } from '@/lib/messages'
 import { appwriteConfig } from '@/services/appwrite/config'
 import { databaseService } from '@/services/appwrite/database'
 import { storageService } from '@/services/appwrite/storage'
@@ -33,6 +35,8 @@ export function DataManagementPage() {
   // The list is on its way: shown as loading, not as an empty list.
   const [isLoading, setIsLoading] = useState(true)
   const { toast, showToast } = useToast()
+  const duplicatingRef = useRef(false)
+  const [isDuplicating, setIsDuplicating] = useState(false)
 
   useEffect(() => {
     databaseService
@@ -99,19 +103,20 @@ export function DataManagementPage() {
   }
 
   async function handleDuplicate(record: DataRecord) {
+    // One copy at a time: it takes a moment (the model and every capture are copied).
+    if (duplicatingRef.current) return
+    duplicatingRef.current = true
+    setIsDuplicating(true)
     try {
-      const row = await databaseService.create<DataRecordRow>('data_records', {
-        date: todayDisplayDate(),
-        category: record.category,
-        file: record.file,
-        owner: record.owner,
-      })
-      const { $id, ...rest } = row
+      const copy = await duplicateFolder(record, todayDisplayDate())
       // The copy is a new folder, so it goes at the top like any other.
-      setRecords((prev) => [{ id: $id, ...rest }, ...prev])
+      setRecords((prev) => [copy, ...prev])
     } catch (error) {
       console.error(error)
       showToast(SAVE_FAILED, 'error')
+    } finally {
+      duplicatingRef.current = false
+      setIsDuplicating(false)
     }
   }
 
@@ -160,6 +165,7 @@ export function DataManagementPage() {
       )}
 
       <AnimatePresence>
+        {isDuplicating && <LoadingOverlay message={LOADING_DATA} />}
         {toast && <Toast message={toast.message} variant={toast.variant} />}
       </AnimatePresence>
     </div>
