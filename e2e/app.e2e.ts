@@ -181,6 +181,42 @@ test.describe('folder list (3D解析)', () => {
     await expect(page.locator('tbody')).toContainText('12 mm')
   })
 
+  test('deleting a folder deletes the captures saved in it, and no other folder\'s', async ({ page }) => {
+    const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+    const frame = (id: string, folder: string | undefined) => ({
+      $id: id,
+      dataRecordId: folder,
+      image,
+      upstreamSize: '11 mm',
+      downstreamSize: '4 mm',
+      pa: '100 mmHg',
+      pd: '80 mmHg',
+      parameter: '20 mmHg',
+    })
+    const fake = await useFakeAppwrite(page, {
+      tables: {
+        learning_content_frames: [
+          frame('a1', 'record-a'),
+          frame('a2', 'record-a'),
+          frame('b1', 'record-b'),
+          // Saved before captures were linked to a folder: belongs to none, so is kept.
+          frame('old', undefined),
+        ],
+      },
+    })
+    await page.goto('/data')
+    await expect(page.locator('tbody tr')).toHaveCount(2)
+    await page.locator('tbody tr', { hasText: 'テスト用の学習 A' }).getByTitle('削除').click()
+    await page.getByRole('button', { name: '消去' }).click()
+
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.getByText('テスト用の学習 A')).toHaveCount(0)
+    await expect
+      .poll(() => fake.rows('learning_content_frames').map((row) => row.$id))
+      .toEqual(['b1', 'old'])
+    expect(fake.rows('data_records').map((row) => row.$id)).toEqual(['record-b'])
+  })
+
   test("a folder's ✏️ list shows only the captures saved in that folder", async ({ page }) => {
     const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
     const frame = (id: string, folder: string, upstream: string) => ({

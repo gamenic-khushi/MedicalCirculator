@@ -131,10 +131,11 @@ export async function useFakeAppwrite(
       'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
       'access-control-expose-headers': '*',
     }
+    // A 204 has no body, and the real server does not call it JSON (the SDK would try to read it).
     const send = (status: number, body?: unknown) =>
       route.fulfill({
         status,
-        headers: { ...cors, 'content-type': 'application/json' },
+        headers: status === 204 ? cors : { ...cors, 'content-type': 'application/json' },
         body: body === undefined ? '' : JSON.stringify(body),
       })
 

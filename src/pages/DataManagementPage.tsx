@@ -10,11 +10,10 @@ import { LoadingState } from '@/components/common/LoadingState'
 import { DataRecordTable } from '@/components/data/DataRecordTable'
 import { useModel3D } from '@/hooks/useModel3D'
 import { useToast } from '@/hooks/useToast'
+import { deleteFolder } from '@/lib/deleteFolder'
 import { duplicateFolder } from '@/lib/duplicateFolder'
 import { DELETE_FAILED, LOAD_FAILED, LOADING_DATA, SAVE_FAILED } from '@/lib/messages'
-import { appwriteConfig } from '@/services/appwrite/config'
 import { databaseService } from '@/services/appwrite/database'
-import { storageService } from '@/services/appwrite/storage'
 import type { DataRecord } from '@/types/dataRecord'
 
 type DataRecordRow = Models.Row & Omit<DataRecord, 'id'>
@@ -75,14 +74,7 @@ export function DataManagementPage() {
   async function handleDelete(id: string) {
     try {
       const modelFileId = records.find((record) => record.id === id)?.modelFileId
-      await databaseService.remove('data_records', id)
-      if (modelFileId) {
-        try {
-          await storageService.remove(appwriteConfig.bucketId, modelFileId)
-        } catch (error) {
-          console.error(error)
-        }
-      }
+      await deleteFolder({ id, modelFileId })
       setRecords((prev) => prev.filter((record) => record.id !== id))
     } catch (error) {
       console.error(error)
