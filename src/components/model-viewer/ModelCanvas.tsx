@@ -23,11 +23,11 @@ import {
   type PlaneOutline,
 } from '@/lib/slicePlane'
 import type { LesionProfileSample } from '@/lib/twoPointLesionMeasurement'
-import { centreLineFractionAtPlane, extendVesselSweep, measureVesselSweep } from '@/lib/vesselSweep'
+import { centreLineFractionAtPlane, measureVesselSweep } from '@/lib/vesselSweep'
+import { vesselSegmentWeights } from '@/lib/vesselSegmentWeights'
 import type { CameraState } from '@/types/viewerState'
 
 import { Model3D } from './Model3D'
-import { FlowLines, type FlowPath } from './FlowLines'
 import { SliceCapMeshes } from './SliceCapMeshes'
 import { ViewerEnvironment } from './ViewerEnvironment'
 
@@ -94,6 +94,9 @@ export interface ModelCanvasHandle {
     x2Percent: number,
     y2Percent: number,
     referenceWidth?: number,
+    // Where ① and ② are on the model, when known: the stretch of vessel measured between them
+    // is then coloured as it is, not roughly from where they are on the screen.
+    worldEnds?: [[number, number, number], [number, number, number]],
   ) => boolean
   clearSelection: () => void
   hideHighlight: () => void
@@ -139,18 +142,10 @@ export interface ModelCanvasHandle {
   // Takes the view back to where it was when the model first showed: turn, position,
   // zoom and depth. False when that is not known yet.
   resetView: () => boolean
-  // The blood flow effect (Aki 11/25): light-blue bands along the vessel from the world
-  // point `a` (①) to `b` (②), as strong and as fast as the FFR allows (null: not calculated
-  // yet); null switches it off. It is never in a captured picture.
-  setFlow: (flow: { ffr: number | null } | null) => void
   // Where something of this size (in px) fits in the view without covering the model: the middle of
   // the emptiest place near the centre, as a percentage of the view's width and height; null when
   // the view is not drawn yet. Used to put the depth slider where it is clearly visible (Aki 11/26).
   findFreeSpot: (size: { width: number; height: number }) => { x: number; y: number } | null
-  // Stops the flow effect and draws the frame without it, for a picture that is about to be
-  // taken of the page (the DOM is drawn from the canvas as it is); the function it returns
-  // puts the effect back.
-  pauseFlow: () => () => void
 }
 
 interface ModelCanvasProps {
@@ -383,6 +378,9 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
   const threeStateRef = useRef<ThreeState | null>(null)
   const paintedMeshRef = useRef<THREE.Mesh | null>(null)
   const lastHighlightRef = useRef<{ points: THREE.Vector3[]; radius: number } | null>(null)
+  // The colour on the measured stretch of vessel: for each mesh painted, how much of the
+  // highlight each vertex has (see paintMeasuredStretch).
+  const segmentPaintRef = useRef<{ mesh: THREE.Mesh; weights: Float32Array }[] | null>(null)
   const modelGroupRef = useRef<THREE.Group>(null)
   const floorRef = useRef<THREE.Group>(null)
   const [slicePlane, setSlicePlane] = useState<THREE.Plane | null>(null)
@@ -422,12 +420,6 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
   // The centre line of the lesion measured last (a station every few percent of
   // a diameter, with the length reached at each), to place the cut along it.
   const lastSweepRef = useRef<{ centres: THREE.Vector3[]; profile: LesionProfileSample[] } | null>(null)
-  // The blood flow (see FlowLines): its path, and its group to hide for a capture.
-  const [flowPath, setFlowPath] = useState<FlowPath | null>(null)
-  const flowGroupRef = useRef<THREE.Group>(null)
-  // The vessel's whole centre line (the stretch between ① ② and the vessel on from both ends),
-  // worked out once for each measurement.
-  const wholeVesselRef = useRef<{ sweep: object; path: Omit<FlowPath, 'ffr'> } | null>(null)
 
   useEffect(() => {
     sliceModeRef.current = sliceMode
@@ -677,6 +669,77 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
       colorAttr.setXYZ(i, blended.r, blended.g, blended.b)
     }
     colorAttr.needsUpdate = true
+  }
+
+  function paintWeights(mesh: THREE.Mesh, weights: Float32Array) {
+    const colorAttr = mesh.geometry.getAttribute('color') as THREE.BufferAttribute | undefined
+    if (!colorAttr) return
+    const blended = new THREE.Color()
+    for (let i = 0; i < colorAttr.count; i += 1) {
+      blended.copy(WHITE).lerp(HIGHLIGHT_COLOR, weights[i] ?? 0)
+      colorAttr.setXYZ(i, blended.r, blended.g, blended.b)
+    }
+    colorAttr.needsUpdate = true
+  }
+
+  function clearSegmentPaint() {
+    for (const { mesh } of segmentPaintRef.current ?? []) resetMeshColors(mesh)
+    segmentPaintRef.current = null
+  }
+
+  // Colours the vessel itself between ① and ② (Aki 12/15): every vertex of the wall around the
+  // centre line that was measured, from the cut at ① to the cut at ②, and nothing else. False when
+  // there is no measurement for these two points, so the caller can colour the rough way instead.
+  function paintMeasuredStretch(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    worldEnds?: [[number, number, number], [number, number, number]],
+  ): boolean {
+    const sweep = lastSweepRef.current
+    const root = modelGroupRef.current
+    if (!sweep || !root) return false
+    const count = Math.min(sweep.centres.length, sweep.profile.length)
+    if (count < 2) return false
+    const centres = sweep.centres.slice(0, count)
+    const radii = sweep.profile.slice(0, count).map((sample) => Math.max((sample.top + sample.bottom) / 2, 1e-6))
+    // A measurement that failed later leaves the one before it: only use the one that belongs to
+    // the points on the screen now, i.e. that starts at ① and ends at ②.
+    const firstPoint = worldEnds ? new THREE.Vector3(...worldEnds[0]) : getHitResult(x1, y1)?.point
+    const lastPoint = worldEnds ? new THREE.Vector3(...worldEnds[1]) : getHitResult(x2, y2)?.point
+    if (!firstPoint || !lastPoint) return false
+    if (firstPoint.distanceTo(centres[0]) > radii[0] * 3) return false
+    if (lastPoint.distanceTo(centres[count - 1]) > radii[count - 1] * 3) return false
+
+    root.updateMatrixWorld(true)
+    const painted: { mesh: THREE.Mesh; weights: Float32Array }[] = []
+    const meshes: THREE.Mesh[] = []
+    root.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.geometry.getAttribute('color')) meshes.push(child)
+    })
+    const vertex = new THREE.Vector3()
+    for (const mesh of meshes) {
+      const positions = mesh.geometry.getAttribute('position') as THREE.BufferAttribute
+      const world = new Float32Array(positions.count * 3)
+      for (let i = 0; i < positions.count; i += 1) {
+        vertex.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld)
+        world[i * 3] = vertex.x
+        world[i * 3 + 1] = vertex.y
+        world[i * 3 + 2] = vertex.z
+      }
+      const weights = vesselSegmentWeights(world, centres, radii)
+      if (weights.some((weight) => weight > 0)) painted.push({ mesh, weights })
+    }
+    if (painted.length === 0) return false
+
+    if (paintedMeshRef.current) resetMeshColors(paintedMeshRef.current)
+    paintedMeshRef.current = null
+    lastHighlightRef.current = null
+    clearSegmentPaint()
+    for (const { mesh, weights } of painted) paintWeights(mesh, weights)
+    segmentPaintRef.current = painted
+    return true
   }
 
   function emitCameraChange() {
@@ -1287,69 +1350,6 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     return '中間'
   }
 
-  // Runs `take` with the flow effect off, the frame drawn again without it, then puts it back:
-  // the saved pictures and the PDF never show the moving bands.
-  function withoutFlow<T>(take: () => T): T {
-    const restore = hideFlow()
-    try {
-      return take()
-    } finally {
-      restore()
-    }
-  }
-
-  // Hides the flow and draws the frame again without it; the returned function shows it again.
-  function hideFlow(): () => void {
-    const group = flowGroupRef.current
-    const three = threeStateRef.current
-    if (!group || !group.visible || !three) return () => {}
-    group.visible = false
-    three.gl.render(three.scene, three.camera)
-    return () => {
-      group.visible = true
-    }
-  }
-
-  // The flow along the whole vessel (Aki 11/26), not only between ① and ②: the centre line between
-  // them with the vessel followed on beyond both, until it ends or splits.
-  function wholeVesselPath(sweep: { centres: THREE.Vector3[]; profile: LesionProfileSample[] }) {
-    if (wholeVesselRef.current?.sweep === sweep) return wholeVesselRef.current.path
-    const root = modelGroupRef.current
-    const count = Math.min(sweep.centres.length, sweep.profile.length)
-    if (!root || count < 2) return null
-    root.updateMatrixWorld(true)
-    const span = Math.min(6, count - 1)
-    const before = extendVesselSweep(
-      root,
-      sweep.centres[0],
-      new THREE.Vector3().subVectors(sweep.centres[0], sweep.centres[span]),
-    )
-    const after = extendVesselSweep(
-      root,
-      sweep.centres[count - 1],
-      new THREE.Vector3().subVectors(sweep.centres[count - 1], sweep.centres[count - 1 - span]),
-    )
-    const reach = before.length > 0 ? before[before.length - 1].arc : 0
-    const refLength = sweep.profile[count - 1].arc
-    const centres: THREE.Vector3[] = []
-    const profile: LesionProfileSample[] = []
-    for (let i = before.length - 1; i >= 0; i--) {
-      centres.push(before[i].centre)
-      profile.push({ arc: reach - before[i].arc, top: before[i].top, bottom: before[i].bottom })
-    }
-    for (let i = 0; i < count; i++) {
-      centres.push(sweep.centres[i])
-      profile.push({ arc: reach + sweep.profile[i].arc, top: sweep.profile[i].top, bottom: sweep.profile[i].bottom })
-    }
-    for (const station of after) {
-      centres.push(station.centre)
-      profile.push({ arc: reach + refLength + station.arc, top: station.top, bottom: station.bottom })
-    }
-    const path = { centres, profile, refLength }
-    wholeVesselRef.current = { sweep, path }
-    return path
-  }
-
   // Looks at the picture the view shows (the model is the light grey; the background, the floor and
   // its grid are dark or blue) and picks the emptiest place for a box of `size`, near the middle.
   function findFreeSpot(size: { width: number; height: number }) {
@@ -1426,18 +1426,6 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
 
   useImperativeHandle(ref, () => ({
     resetView,
-    pauseFlow: () => hideFlow(),
-    setFlow: (flow) => {
-      if (!flow) {
-        setFlowPath(null)
-        return
-      }
-      // The flow runs along the whole vessel: the centre line between ① and ② and the vessel on from
-      // both of them, worked out once for each measurement.
-      const sweep = lastSweepRef.current
-      const whole = sweep ? wholeVesselPath(sweep) : null
-      setFlowPath(whole ? { ...whole, ffr: flow.ffr } : null)
-    },
     findFreeSpot: (size) => findFreeSpot(size),
     zoomIn: () => zoomBy(0.85),
     zoomOut: () => zoomBy(1.15),
@@ -1446,8 +1434,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
       if (!controls) return
       controls.mouseButtons.LEFT = tool === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
     },
-    capture: (options) =>
-      withoutFlow(() => {
+    capture: (options) => {
       const canvasElement = containerRef.current?.querySelector('canvas')
       if (!canvasElement) return null
       // The canvas draws the space and the floor itself.
@@ -1491,7 +1478,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
         three.gl.render(three.scene, three.camera)
       }
       return outputCanvas.toDataURL('image/png')
-      }),
+    },
     measureVesselWidth: (xPercent, yPercent) => computeVesselWidth(xPercent, yPercent),
     measureAdaptiveReferenceWidth: (xPercent, yPercent, direction) => {
       const baseline = computeVesselWidth(xPercent, yPercent)
@@ -1666,6 +1653,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     highlightAt: (xPercent, yPercent, referenceWidth) => {
       const hit = getHitResult(xPercent, yPercent)
       if (!hit || !(hit.object instanceof THREE.Mesh)) return false
+      clearSegmentPaint()
       const width = referenceWidth ?? computeVesselWidth(xPercent, yPercent)
       let radius = width ? (width / 2) * 0.55 : FALLBACK_HIGHLIGHT_RADIUS
 
@@ -1686,7 +1674,10 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
       paintVesselFill(hit.object, [hit.point], radius)
       return true
     },
-    highlightSegment: (x1Percent, y1Percent, x2Percent, y2Percent, referenceWidth) => {
+    highlightSegment: (x1Percent, y1Percent, x2Percent, y2Percent, referenceWidth, worldEnds) => {
+      // The vessel itself, from the measurement; the rough walk below only when there is none.
+      if (paintMeasuredStretch(x1Percent, y1Percent, x2Percent, y2Percent, worldEnds)) return true
+      clearSegmentPaint()
       // Walk from point 1 toward point 2 rather than sampling a straight 2D
       // line: each step re-aims from where the vessel surface actually was
       // hit last, so the highlighted path bends to follow a curving or
@@ -1752,6 +1743,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
       return true
     },
     clearSelection: () => {
+      clearSegmentPaint()
       if (paintedMeshRef.current) {
         resetMeshColors(paintedMeshRef.current)
         paintedMeshRef.current = null
@@ -1760,8 +1752,10 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     },
     hideHighlight: () => {
       if (paintedMeshRef.current) resetMeshColors(paintedMeshRef.current)
+      for (const { mesh } of segmentPaintRef.current ?? []) resetMeshColors(mesh)
     },
     showHighlight: () => {
+      for (const { mesh, weights } of segmentPaintRef.current ?? []) paintWeights(mesh, weights)
       if (paintedMeshRef.current && lastHighlightRef.current) {
         paintVesselFill(
           paintedMeshRef.current,
@@ -1779,7 +1773,6 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
         gl={{ alpha: true, preserveDrawingBuffer: true, localClippingEnabled: true }}
       >
         <SceneAccessor stateRef={threeStateRef} />
-        {flowPath && <FlowLines path={flowPath} groupRef={flowGroupRef} />}
         {onModelSize && <ModelSizeReporter groupRef={modelGroupRef} onSize={onModelSize} />}
         <ambientLight intensity={0.7} />
         <directionalLight position={[5, 8, 5]} intensity={1.1} />

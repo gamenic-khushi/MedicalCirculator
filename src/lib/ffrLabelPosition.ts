@@ -2,12 +2,13 @@ const LABEL_OFFSET_PX = 130
 const LABEL_MARGIN_X_PX = 90
 // The result card hangs below the point returned here: to its right when the
 // point is right of the lesion, to its left otherwise (see FfrResultOverlay).
-const CARD_WIDTH_PX = 108
+const CARD_WIDTH_PX = 124
 // The full card's height, and its 1.0/0.5/0.0 scale beside it, on the side
 // away from the lesion; then the small card, for when the full one has no
-// free spot: 狭窄率 and FFR on two lines, no scale.
-const FULL_CARD = { height: 176, scale: 32 }
-const COMPACT_CARD = { height: 58, scale: 0 }
+// free spot: 狭窄率 and the big FFR value on two lines, no scale. (The FFR value
+// is large so that it is easy to find, Aki 12/15, hence taller than before.)
+const FULL_CARD = { height: 196, scale: 32 }
+const COMPACT_CARD = { height: 74, scale: 0 }
 const EDGE_GAP_PX = 16
 // Below the diameter labels on the scissors' lines (4.5rem from the top).
 const LABEL_MIN_TOP_PX = 96

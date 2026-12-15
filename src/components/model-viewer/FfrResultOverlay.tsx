@@ -16,8 +16,8 @@ interface FfrResultOverlayProps {
 
 const TICKS = ['1.0', '0.5', '0.0']
 const BAR_HEIGHT = 112
-// The card's padding, 狭窄率 row, gap, FFR title and gap above the bar.
-const BAR_TOP_OFFSET = 10 + 16 + 6 + 16 + 6
+// The card's padding, 狭窄率 row, gap, the big FFR value (text-3xl, 36 px) and gap above the bar.
+const BAR_TOP_OFFSET = 10 + 16 + 6 + 36 + 6
 const TICK_COLUMN_WIDTH = 26
 const TICK_GAP = 6
 const ELBOW_LENGTH_PERCENT = 4
@@ -47,6 +47,17 @@ export function FfrResultOverlay({
   // Both glow when they change (an edited lesion field, a new blood pressure).
   const stenosisRef = useHighlightOnChange<HTMLSpanElement>(String(stenosisRate))
   const ffrRef = useHighlightOnChange<HTMLSpanElement>(ffrValue.toFixed(2))
+  // The FFR is what the user is looking for, so its value is the biggest thing on the card (Aki
+  // 12/15): large and bold.
+  const ffrRow = (size: string) => (
+    <span
+      ref={ffrRef}
+      className="flex items-baseline gap-1 whitespace-nowrap rounded font-bold text-gray-900"
+    >
+      <span className="text-xs font-semibold text-gray-500">FFR- </span>
+      <span className={size}>{ffrValue.toFixed(2)}</span>
+    </span>
+  )
   const stenosisRow = (
     <span
       ref={stenosisRef}
@@ -99,21 +110,17 @@ export function FfrResultOverlay({
           left: `${labelX}%`,
           top: `${labelY}%`,
           transformOrigin: elbowDirection > 0 ? 'top left' : 'top right',
+          // The outline takes the colour of the value (green, amber, red), so the card stands out.
+          boxShadow: `0 0 0 2px ${dotColor}, 0 4px 6px -1px rgb(0 0 0 / 0.12)`,
         }}
-        className={`absolute flex flex-col gap-1.5 rounded-xl bg-white p-2.5 shadow-md ${
+        className={`absolute flex w-[124px] flex-col gap-1.5 rounded-xl bg-white p-2.5 ${
           elbowDirection > 0 ? '' : '-translate-x-full'
-        } ${compact ? 'w-[108px]' : ''}`}
+        }`}
       >
         {compact ? (
           <>
             {stenosisRow}
-            <span
-              ref={ffrRef}
-              className="flex items-center gap-1.5 whitespace-nowrap rounded text-xs font-semibold text-gray-900"
-            >
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: dotColor }} />
-              FFR- {ffrValue.toFixed(2)}
-            </span>
+            {ffrRow('text-2xl')}
           </>
         ) : (
           <>
@@ -139,7 +146,7 @@ export function FfrResultOverlay({
 
             {stenosisRow}
 
-            <span className="text-xs font-semibold text-gray-900">FFR</span>
+            {ffrRow('text-3xl')}
 
             <div className="flex items-start gap-1">
               <div
@@ -147,7 +154,7 @@ export function FfrResultOverlay({
                 className="w-3 shrink-0 rounded-full bg-gradient-to-b from-emerald-500 via-amber-400 to-red-500"
               />
 
-              <div style={{ height: BAR_HEIGHT }} className="relative w-[4.5rem]">
+              <div style={{ height: BAR_HEIGHT }} className="relative w-3">
                 {/* Starts at the top of the bar (1.0) and settles on the value. */}
                 <motion.div
                   initial={{ y: (-pointerTop / 100) * BAR_HEIGHT }}
@@ -157,12 +164,6 @@ export function FfrResultOverlay({
                   style={{ top: `${pointerTop}%` }}
                 >
                   <span className="h-0 w-0 border-y-4 border-r-4 border-y-transparent border-r-gray-800" />
-                  <span
-                    ref={ffrRef}
-                    className="whitespace-nowrap rounded text-xs font-semibold text-gray-900"
-                  >
-                    FFR- {ffrValue.toFixed(2)}
-                  </span>
                 </motion.div>
               </div>
             </div>

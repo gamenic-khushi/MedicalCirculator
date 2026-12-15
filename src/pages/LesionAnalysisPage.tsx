@@ -515,19 +515,6 @@ function LesionAnalysisPageContent() {
       window.removeEventListener('resize', place)
     }
   }, [activeTool, rangeUpdated, sliceAligned, cameraState])
-  // The blood flow (Aki 11/25, 11/26): light-blue streamlines run along the whole vessel the two
-  // points are on, only after the FFR has been measured, as bright and fast as it allows. Not on
-  // a saved capture, which is a picture.
-  useEffect(() => {
-    const ffr = measurement?.ffrValue
-    const on =
-      !viewFrame &&
-      annotations.length === 2 &&
-      selectedLesion.stenosisRate !== '' &&
-      typeof ffr === 'number' &&
-      Number.isFinite(ffr)
-    canvasRef.current?.setFlow(on ? { ffr } : null)
-  }, [annotations, selectedLesion.stenosisRate, measurement, viewFrame])
   // The hint over ③ goes for good once ③ has been used; the one inside ③ once it is closed.
   const { isDismissed: isSliceHintDismissed, dismiss: dismissSliceHint } =
     useGuidanceDismissed('slice-mode-hint')
@@ -1530,6 +1517,9 @@ function LesionAnalysisPageContent() {
           annotations[1].x,
           annotations[1].y,
           referenceDiameter,
+          annotations[0].worldPoint && annotations[1].worldPoint
+            ? [annotations[0].worldPoint, annotations[1].worldPoint]
+            : undefined,
         )
       }
       setIsCalculatingFfr(true)
@@ -1668,17 +1658,6 @@ function LesionAnalysisPageContent() {
     }
   }
 
-  // The view as shown (captureViewAsShown), without the blood flow effect: it is only on the
-  // screen, never in a saved picture or the PDF.
-  async function captureShownWithoutFlow(view: HTMLElement) {
-    const resume = canvasRef.current?.pauseFlow()
-    try {
-      return await captureViewAsShown(view)
-    } finally {
-      resume?.()
-    }
-  }
-
   // The values and the picture of what is on screen now (or of the saved capture that is
   // open), the picture as 保存 takes it.
   async function currentCapture(): Promise<ReportCapture> {
@@ -1686,7 +1665,7 @@ function LesionAnalysisPageContent() {
     const image =
       viewFrame || !canvasAreaRef.current
         ? plain()
-        : await captureShownWithoutFlow(canvasAreaRef.current).catch((error) => {
+        : await captureViewAsShown(canvasAreaRef.current).catch((error) => {
             console.error(error)
             return plain()
           })
@@ -1807,7 +1786,7 @@ function LesionAnalysisPageContent() {
       // close-up if that can't be drawn, rather than no image.
       const plain = () => snapshotImage ?? canvasRef.current?.capture() ?? ''
       const image = canvasAreaRef.current
-        ? await captureShownWithoutFlow(canvasAreaRef.current).catch((error) => {
+        ? await captureViewAsShown(canvasAreaRef.current).catch((error) => {
             console.error(error)
             return plain()
           })
