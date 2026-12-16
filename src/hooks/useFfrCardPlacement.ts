@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react'
 
-import { computeFfrLabelPosition } from '@/lib/ffrLabelPosition'
+import { useLanguage } from '@/hooks/useLanguage'
+import { computeFfrLabelPosition, ENGLISH_CARD_EXTRA_PX } from '@/lib/ffrLabelPosition'
 
 type Point = { x: number; y: number }
 type Rect = { left: number; top: number; right: number; bottom: number }
@@ -24,6 +25,7 @@ export function useFfrCardPlacement(
   // Where the card was last render, in pixels from the lesion, and whether it was the small one.
   const [offset, setOffset] = useState<Point | undefined>(undefined)
   const [compact, setCompact] = useState(false)
+  const extraWidth = useLanguage().language === 'en' ? ENGLISH_CARD_EXTRA_PX : 0
 
   useEffect(() => {
     const view = viewRef.current
@@ -58,7 +60,7 @@ export function useFfrCardPlacement(
 
   const placement =
     origin && viewSize
-      ? computeFfrLabelPosition(origin.x, origin.y, viewSize, avoid, keepClear, offset, compact)
+      ? computeFfrLabelPosition(origin.x, origin.y, viewSize, avoid, keepClear, offset, compact, extraWidth)
       : null
   // Kept for the next render, and forgotten with the result, so a new result
   // starts from the usual spot.

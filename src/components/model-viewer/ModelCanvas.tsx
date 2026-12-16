@@ -29,6 +29,7 @@ import type { CameraState } from '@/types/viewerState'
 
 import { FlowLines, type FlowPath } from './FlowLines'
 import { Model3D } from './Model3D'
+import { ffrColor } from '@/lib/ffrColor'
 import { createSegmentUniforms, patchMeshMaterials, segmentCutPlanes } from './segmentPaint'
 import { SliceCapMeshes } from './SliceCapMeshes'
 import { ViewerEnvironment } from './ViewerEnvironment'
@@ -100,6 +101,9 @@ export interface ModelCanvasHandle {
     // is then coloured as it is, not roughly from where they are on the screen.
     worldEnds?: [[number, number, number], [number, number, number]],
   ) => boolean
+  // The colour of the measured stretch (sRGB, each 0 to 1): the FFR scale's colour at the FFR
+  // (Aki 12/16: the vessel matches the triangle on the bar).
+  setSegmentColor: (rgb: [number, number, number]) => void
   clearSelection: () => void
   hideHighlight: () => void
   showHighlight: () => void
@@ -392,7 +396,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
   // around the centre line each vertex is (its `segLat`), and the two cut planes at ① and ②, which
   // the meshes' materials colour by (see paintMeasuredStretch).
   const segmentPaintRef = useRef<{ mesh: THREE.Mesh; weights: Float32Array }[] | null>(null)
-  const segmentUniformsRef = useRef(createSegmentUniforms(HIGHLIGHT_COLOR))
+  const segmentUniformsRef = useRef(createSegmentUniforms(ffrColor(1)))
   const modelGroupRef = useRef<THREE.Group>(null)
   const floorRef = useRef<THREE.Group>(null)
   const [slicePlane, setSlicePlane] = useState<THREE.Plane | null>(null)
@@ -1875,6 +1879,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
       paintVesselFill(targetObject, points, radius)
       return true
     },
+    setSegmentColor: (rgb) => segmentUniformsRef.current.uSegColor.value.set(...rgb),
     clearSelection: () => {
       clearSegmentPaint()
       if (paintedMeshRef.current) {

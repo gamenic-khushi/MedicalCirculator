@@ -58,6 +58,7 @@ import {
   type FfrCubicInputs,
 } from '@/lib/ffrCubicModel'
 import { captureViewAsShown } from '@/lib/captureViewAsShown'
+import { ffrColor } from '@/lib/ffrColor'
 import { computeFfrLabelPosition } from '@/lib/ffrLabelPosition'
 import { captureNameOf, defaultCaptureName } from '@/lib/defaultCaptureName'
 import { editStateForRow, stripUnit, type SavedSliceState, type SavedViewState } from '@/lib/savedViewState'
@@ -517,6 +518,14 @@ function LesionAnalysisPageContent() {
       window.removeEventListener('resize', place)
     }
   }, [activeTool, rangeUpdated, sliceAligned, cameraState])
+  // The vessel between ① and ② is the colour of the FFR scale at the FFR, the colour the triangle
+  // on the bar points at (Aki 12/16), and follows the value when it changes.
+  const shownFfr = measurement?.ffrValue
+  useEffect(() => {
+    if (typeof shownFfr === 'number' && Number.isFinite(shownFfr)) {
+      canvasRef.current?.setSegmentColor(ffrColor(shownFfr))
+    }
+  }, [shownFfr])
   // The blood flow (Aki 11/25, 11/26; removed 12/15; back 12/16 as a switch, off to begin with):
   // light-blue streamlines run along the whole vessel the two points are on, only after the FFR has
   // been measured and only while the switch is on. Not on a saved capture, which is a picture.

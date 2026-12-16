@@ -13,23 +13,29 @@ export interface SegmentUniforms {
   uSegOrigin: { value: THREE.Vector3 }
   uSegNormal: { value: THREE.Vector3 }
   uSegLength: { value: number }
-  uSegColor: { value: THREE.Color }
+  // The colour of the stretch as the screen shows it (sRGB, each 0 to 1): the FFR scale's colour.
+  uSegColor: { value: THREE.Vector3 }
 }
 
-export function createSegmentUniforms(color: THREE.Color): SegmentUniforms {
+export function createSegmentUniforms(color: [number, number, number]): SegmentUniforms {
   return {
     uSegActive: { value: 0 },
     uSegOrigin: { value: new THREE.Vector3() },
     uSegNormal: { value: new THREE.Vector3(0, 1, 0) },
     uSegLength: { value: 0 },
-    uSegColor: { value: color.clone() },
+    uSegColor: { value: new THREE.Vector3(...color) },
   }
 }
 
 const PATCHED = 'segmentPaintPatched'
+// How bright the plain grey of the vessel looks on average once lit (0 to 1): the colour on the
+// stretch is brightened or darkened around its own colour by how much brighter or darker than this
+// the surface is, so the shading stays but the average is the scale's colour.
+const REFERENCE_LUMA = '0.6'
 
 // Makes the material colour what lies between the two planes: from the plane through `uSegOrigin`
-// (normal `uSegNormal`) to the plane that far along it, multiplied by the vertices' `segLat`.
+// (normal `uSegNormal`) to the plane that far along it, in the colour `uSegColor`, as much as the
+// vertices' `segLat` says.
 export function patchSegmentMaterial(material: THREE.Material, uniforms: SegmentUniforms) {
   if (!(material instanceof THREE.MeshStandardMaterial) || material.userData[PATCHED]) return
   material.userData[PATCHED] = true
@@ -54,20 +60,28 @@ uniform vec3 uSegNormal;
 uniform float uSegLength;
 uniform vec3 uSegColor;
 varying float vSegLat;
-varying vec3 vSegWorld;`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-if (uSegActive > 0.5) {
+varying vec3 vSegWorld;
+float segInside() {
   float along = dot(vSegWorld - uSegOrigin, uSegNormal);
   float edge = max(fwidth(along) * 0.75, 1e-6);
-  float inside = smoothstep(-edge, edge, along) * smoothstep(-edge, edge, uSegLength - along);
-  diffuseColor.rgb *= mix(vec3(1.0), uSegColor, inside * vSegLat);
+  return smoothstep(-edge, edge, along) * smoothstep(-edge, edge, uSegLength - along);
+}`,
+      )
+      // After the lighting, the tone mapping and the colour space: the colour put on the stretch is
+      // the colour the screen then shows, so it is the colour of the scale. The light and shade of
+      // the surface still modulate it a little, which keeps the vessel round.
+      .replace(
+        '#include <colorspace_fragment>',
+        `#include <colorspace_fragment>
+if (uSegActive > 0.5) {
+  float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+  float shade = clamp(luma / ${REFERENCE_LUMA}, 0.35, 1.5);
+  vec3 painted = clamp(uSegColor * (0.05 + 0.95 * shade), 0.0, 1.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, painted, segInside() * vSegLat);
 }`,
       )
   }
-  material.customProgramCacheKey = () => 'segment-paint'
+  material.customProgramCacheKey = () => 'segment-paint-2'
   material.needsUpdate = true
 }
 

@@ -1,6 +1,8 @@
 import { motion } from 'motion/react'
 
 import { useHighlightOnChange } from '@/hooks/useHighlightOnChange'
+import { useLanguage } from '@/hooks/useLanguage'
+import { ENGLISH_CARD_EXTRA_PX } from '@/lib/ffrLabelPosition'
 import { EASE_OUT, SPRING } from '@/lib/motion'
 
 interface FfrResultOverlayProps {
@@ -35,6 +37,7 @@ export function FfrResultOverlay({
   compact = false,
 }: FfrResultOverlayProps) {
   const pointerTop = (1 - ffrValue) * 100
+  const extra = useLanguage().language === 'en' ? ENGLISH_CARD_EXTRA_PX : 0
   // The small card's dot: the bar's colour at the value (emerald at 1.0, amber
   // at 0.5, red at 0.0, mixed as the gradient is).
   const dotColor =
@@ -108,11 +111,12 @@ export function FfrResultOverlay({
         style={{
           left: `${labelX}%`,
           top: `${labelY}%`,
+          width: (compact ? 124 : 164) + extra,
           transformOrigin: elbowDirection > 0 ? 'top left' : 'top right',
           // The outline takes the colour of the value (green, amber, red), so the card stands out.
           boxShadow: `0 0 0 2px ${dotColor}, 0 4px 6px -1px rgb(0 0 0 / 0.12)`,
         }}
-        className={`absolute flex rounded-xl bg-white p-2.5 ${compact ? 'w-[124px] flex-col gap-1.5' : 'w-[164px] gap-2.5'} ${
+        className={`absolute flex rounded-xl bg-white p-2.5 ${compact ? 'flex-col gap-1.5' : 'gap-2.5'} ${
           elbowDirection > 0 ? '' : '-translate-x-full'
         }`}
       >

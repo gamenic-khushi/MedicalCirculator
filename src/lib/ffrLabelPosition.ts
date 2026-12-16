@@ -7,6 +7,9 @@ const LABEL_MARGIN_X_PX = 90
 // value on two lines, no scale. Both sizes are as the browser draws them (see FfrResultOverlay).
 const FULL_CARD = { width: 164, height: 120 }
 const COMPACT_CARD = { width: 124, height: 74 }
+// "Stenosis Rate 67%" is longer than 狭窄率 67%, so in English both cards are this much wider, and
+// the text stays inside the box (Aki 12/16).
+export const ENGLISH_CARD_EXTRA_PX = 30
 const EDGE_GAP_PX = 16
 // Below the diameter labels on the scissors' lines (4.5rem from the top).
 const LABEL_MIN_TOP_PX = 96
@@ -70,6 +73,7 @@ export function computeFfrLabelPosition(
   keepClear: Rect[] = [],
   previous?: Point,
   wasCompact = false,
+  extraWidth = 0,
 ) {
   const targetXPx = (targetXPercent / 100) * bounds.width
   const targetYPx = (targetYPercent / 100) * bounds.height
@@ -94,7 +98,8 @@ export function computeFfrLabelPosition(
 
   // For a card of this size: the usual spots, whether a spot is well clear
   // (`wanted`) or just clear (`needed`), and the clear spot nearest another.
-  const layout = ({ width, height }: typeof FULL_CARD) => {
+  const layout = ({ width: baseWidth, height }: typeof FULL_CARD) => {
+    const width = baseWidth + extraWidth
     const lowestY = bounds.height - height - EDGE_GAP_PX
     const spots = spotsFor(height).map(([side, dy]) => ({
       x:

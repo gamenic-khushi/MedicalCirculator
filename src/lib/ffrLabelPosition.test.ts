@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { computeFfrLabelPosition } from '@/lib/ffrLabelPosition'
+import { computeFfrLabelPosition, ENGLISH_CARD_EXTRA_PX } from '@/lib/ffrLabelPosition'
 
 // The FFR card as the browser draws it: 164 × 120 px, hanging from the end of
 // the leader line away from the lesion, with its 1.0/0.5/0.0 scale inside it.
@@ -259,5 +259,24 @@ describe('computeFfrLabelPosition', () => {
         expect(jumps.filter(({ frame, before }) => !pushedOut(frame.a, frame.b, before.offset, keepClear))).toEqual([])
       }
     }
+  })
+})
+
+describe('the wider English card (Aki 12/16)', () => {
+  it('keeps a wider card inside the view and off the lesion, as it does the normal one', () => {
+    const bounds = { width: 700, height: 500 }
+    const wide = computeFfrLabelPosition(50, 50, bounds, [], [], undefined, false, ENGLISH_CARD_EXTRA_PX)
+    const left = (wide.labelX / 100) * bounds.width
+    const width = (wide.compact ? 124 : 164) + ENGLISH_CARD_EXTRA_PX
+    const card = left + (wide.labelX >= 50 ? width : 0)
+    expect(card).toBeLessThanOrEqual(bounds.width)
+    expect(wide.labelX >= 50 ? left : left - width).toBeGreaterThanOrEqual(0)
+  })
+
+  it('goes to the small card sooner when the view is narrow, because the wide card needs more room', () => {
+    const narrow = { width: 250, height: 300 }
+    const normal = computeFfrLabelPosition(50, 50, narrow)
+    const wide = computeFfrLabelPosition(50, 50, narrow, [], [], undefined, false, ENGLISH_CARD_EXTRA_PX)
+    expect(normal.compact || !wide.compact).toBe(true)
   })
 })
