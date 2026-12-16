@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 
 import arteryImage from '@/assets/image/artery.png'
 
-export function AnatomyGuideThumbnail() {
+// `raised`: the box sits one row higher, above the blood flow switch (Aki 12/16).
+export function AnatomyGuideThumbnail({ raised = false }: { raised?: boolean }) {
   const [isExpanded, setIsExpanded] = useState(false)
 
   useEffect(() => {
@@ -19,7 +20,9 @@ export function AnatomyGuideThumbnail() {
   return (
     <div
       data-ffr-keep-clear
-      className="absolute bottom-4 left-4 w-28 rounded-lg border border-gray-100 bg-white p-2 shadow-sm"
+      className={`absolute left-4 w-28 rounded-lg border border-gray-100 bg-white p-2 shadow-sm transition-[bottom] duration-200 ${
+        raised ? 'bottom-[3.25rem]' : 'bottom-4'
+      }`}
     >
       <div className="flex items-center justify-between text-[0.6875rem] font-medium text-gray-600">
         解剖学ガイド

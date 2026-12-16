@@ -2238,8 +2238,8 @@ function LesionAnalysisPageContent() {
 
                 {/* Shown with the FFR result, not before: no empty boxes. */}
                 {measurement && <PressurePointsPanel pa={livePa} pd={livePd} />}
-                <AnatomyGuideThumbnail />
-                {/* The blood flow switch, in the bottom-left corner above the anatomy guide; off to
+                <AnatomyGuideThumbnail raised={!!measurement} />
+                {/* The blood flow switch, in the bottom-left corner below the anatomy guide; off to
                     begin with (Aki 12/16). With the FFR result, like the pressures. */}
                 {measurement && (
                   <button
@@ -2249,7 +2249,7 @@ function LesionAnalysisPageContent() {
                     aria-label="血流"
                     data-ffr-keep-clear
                     onClick={() => setFlowOn((on) => !on)}
-                    className="absolute bottom-[7.375rem] left-4 flex items-center gap-2 rounded-full border border-gray-100 bg-white py-1 pl-3 pr-1.5 text-[0.6875rem] font-medium text-gray-600 shadow-sm transition hover:bg-gray-50"
+                    className="absolute bottom-4 left-4 flex items-center gap-2 rounded-full border border-gray-100 bg-white py-1 pl-3 pr-1.5 text-[0.6875rem] font-medium text-gray-600 shadow-sm transition hover:bg-gray-50"
                   >
                     血流
                     <span

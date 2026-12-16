@@ -1265,7 +1265,16 @@ test.describe('the blood flow switch (Aki 12/16)', () => {
     const view = (await canvas.boundingBox())!
     const at = (await flowSwitch.boundingBox())!
     expect(at.x - view.x).toBeLessThan(40)
-    expect(view.y + view.height - (at.y + at.height)).toBeLessThan(180)
+    expect(view.y + view.height - (at.y + at.height)).toBeLessThan(40)
+    // Below the anatomy guide, not above it (Aki 12/16), and not on top of it.
+    // (The box slides up when the result comes, so wait for it to settle.)
+    const guideBox = page.locator('[data-ffr-keep-clear]:has(img[alt="解剖学ガイド"])')
+    await expect
+      .poll(async () => {
+        const guide = (await guideBox.boundingBox())!
+        return at.y - (guide.y + guide.height)
+      })
+      .toBeGreaterThanOrEqual(0)
     expect(await movement()).toBeLessThan(0.05)
 
     // On: the flow runs along the vessel, so the picture moves.
