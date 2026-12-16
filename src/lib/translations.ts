@@ -147,6 +147,7 @@ const FROM_SHEET: Record<string, string> = {
 // Added since the sheet (names changed on 2026/11/17-24, the hints Aki worded on 11/18,
 // the new controls). English worded like the sheet's.
 const ADDED: Record<string, string> = {
+  血流: 'Blood flow',
   言語: 'Language',
   文字サイズ: 'Font size',
   大: 'Large',

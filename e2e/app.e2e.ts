@@ -1221,30 +1221,112 @@ test.describe('language (言語), Aki 11/25', () => {
   })
 })
 
-test.describe('no blood flow animation (Aki 12/15)', () => {
-  test('the 3D picture stands still after the FFR is calculated', async ({ page }) => {
-    await useFakeAppwrite(page)
-    await uploadModel(page, '水流なし')
+test.describe('the blood flow switch (Aki 12/16)', () => {
+  test('off to begin with; on shows the flow along the vessel, off stops it, and it is never in a saved picture', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    const fake = await useFakeAppwrite(page)
+    await uploadModel(page, '水流スイッチ')
     const canvas = page.locator('canvas').first()
     // The picture of the 3D canvas as a small copy, and how much two of them differ.
     const picture = () =>
       canvas.evaluate((el) => {
         const small = document.createElement('canvas')
-        small.width = 96
-        small.height = 96
+        small.width = 64
+        small.height = 64
         const context = small.getContext('2d')!
-        context.drawImage(el as HTMLCanvasElement, 0, 0, 96, 96)
-        return Array.from(context.getImageData(0, 0, 96, 96).data)
+        context.drawImage(el as HTMLCanvasElement, 0, 0, 64, 64)
+        return Array.from(context.getImageData(0, 0, 64, 64).data)
       })
     const difference = (x: number[], y: number[]) => x.reduce((sum, value, i) => sum + Math.abs(value - y[i]), 0) / x.length
+    const movement = async () => {
+      let moved = 0
+      for (let i = 0; i < 4; i += 1) {
+        const before = await picture()
+        await page.waitForTimeout(300)
+        moved = Math.max(moved, difference(await picture(), before))
+      }
+      return moved
+    }
 
     await measureLesion(page)
+    // No switch before the FFR is calculated.
+    await expect(page.getByRole('switch', { name: '血流' })).toHaveCount(0)
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
     await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
     await page.waitForTimeout(2500)
 
-    // Once the FFR is measured nothing moves in the picture: the flow lines are gone.
+    // The switch is in the bottom-left corner of the 3D view, and off to begin with: the picture stands still.
+    const flowSwitch = page.getByRole('switch', { name: '血流' })
+    await expect(flowSwitch).toBeVisible()
+    await expect(flowSwitch).toHaveAttribute('aria-checked', 'false')
+    const view = (await canvas.boundingBox())!
+    const at = (await flowSwitch.boundingBox())!
+    expect(at.x - view.x).toBeLessThan(40)
+    expect(view.y + view.height - (at.y + at.height)).toBeLessThan(180)
+    expect(await movement()).toBeLessThan(0.05)
+
+    // On: the flow runs along the vessel, so the picture moves.
+    await flowSwitch.click()
+    await expect(flowSwitch).toHaveAttribute('aria-checked', 'true')
+    await page.waitForTimeout(1500)
+    expect(await movement()).toBeGreaterThan(0.2)
+
+    // A saved picture is taken without the flow: the light-blue of the flow is on the live
+    // view, and nowhere in the picture that is saved.
+    const lightBlue = (dataUrl: string) =>
+      page.evaluate(async (url) => {
+        const image = new Image()
+        image.src = url
+        await image.decode()
+        const c = document.createElement('canvas')
+        c.width = image.width
+        c.height = image.height
+        const x = c.getContext('2d')!
+        x.drawImage(image, 0, 0)
+        const d = x.getImageData(0, 0, c.width, c.height).data
+        let n = 0
+        for (let k = 0; k < d.length; k += 4) {
+          if (d[k + 1] > 195 && d[k + 2] > 235 && d[k] < 215 && d[k + 2] > d[k] + 25) n += 1
+        }
+        return n
+      }, dataUrl)
+    const live = await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL('image/png'))
+    const liveBlue = await lightBlue(live)
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 20_000 })
+    const saved = String(fake.rows('learning_content_frames')[0].image)
+    expect(liveBlue).toBeGreaterThan(300)
+    expect(await lightBlue(saved)).toBeLessThan(100)
+  })
+
+  test('switching it off again stops the flow', async ({ page }) => {
+    test.setTimeout(120_000)
+    await useFakeAppwrite(page)
+    await uploadModel(page, '水流オフ')
+    const canvas = page.locator('canvas').first()
+    const picture = () =>
+      canvas.evaluate((el) => {
+        const small = document.createElement('canvas')
+        small.width = 64
+        small.height = 64
+        const context = small.getContext('2d')!
+        context.drawImage(el as HTMLCanvasElement, 0, 0, 64, 64)
+        return Array.from(context.getImageData(0, 0, 64, 64).data)
+      })
+    const difference = (x: number[], y: number[]) => x.reduce((sum, value, i) => sum + Math.abs(value - y[i]), 0) / x.length
+    await measureLesion(page)
+    await page.locator('input[type=number]').first().fill('100')
+    await page.getByRole('button', { name: 'FFRを計算' }).click()
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    const flowSwitch = page.getByRole('switch', { name: '血流' })
+    await flowSwitch.click()
+    await page.waitForTimeout(1500)
+    await flowSwitch.click()
+    await expect(flowSwitch).toHaveAttribute('aria-checked', 'false')
+    await page.waitForTimeout(1000)
     for (let i = 0; i < 4; i += 1) {
       const before = await picture()
       await page.waitForTimeout(300)

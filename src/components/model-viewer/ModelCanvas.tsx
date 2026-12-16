@@ -23,10 +23,11 @@ import {
   type PlaneOutline,
 } from '@/lib/slicePlane'
 import type { LesionProfileSample } from '@/lib/twoPointLesionMeasurement'
-import { centreLineFractionAtPlane, measureVesselSweep } from '@/lib/vesselSweep'
+import { centreLineFractionAtPlane, extendVesselSweep, measureVesselSweep } from '@/lib/vesselSweep'
 import { vesselSegmentWeights } from '@/lib/vesselSegmentWeights'
 import type { CameraState } from '@/types/viewerState'
 
+import { FlowLines, type FlowPath } from './FlowLines'
 import { Model3D } from './Model3D'
 import { createSegmentUniforms, patchMeshMaterials, segmentCutPlanes } from './segmentPaint'
 import { SliceCapMeshes } from './SliceCapMeshes'
@@ -143,10 +144,18 @@ export interface ModelCanvasHandle {
   // Takes the view back to where it was when the model first showed: turn, position,
   // zoom and depth. False when that is not known yet.
   resetView: () => boolean
+  // The blood flow effect (Aki 11/25): light-blue bands along the vessel from the world
+  // point `a` (①) to `b` (②), as strong and as fast as the FFR allows (null: not calculated
+  // yet); null switches it off. It is never in a captured picture.
+  setFlow: (flow: { ffr: number | null } | null) => void
   // Where something of this size (in px) fits in the view without covering the model: the middle of
   // the emptiest place near the centre, as a percentage of the view's width and height; null when
   // the view is not drawn yet. Used to put the depth slider where it is clearly visible (Aki 11/26).
   findFreeSpot: (size: { width: number; height: number }) => { x: number; y: number } | null
+  // Stops the flow effect and draws the frame without it, for a picture that is about to be
+  // taken of the page (the DOM is drawn from the canvas as it is); the function it returns
+  // puts the effect back.
+  pauseFlow: () => () => void
 }
 
 interface ModelCanvasProps {
@@ -422,6 +431,12 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
   const pendingSliceModeRef = useRef<'full' | 'focus'>('full')
   // The centre line of the lesion measured last (a station every few percent of
   // a diameter, with the length reached at each), to place the cut along it.
+  // The blood flow (see FlowLines): its path, and its group to hide for a capture.
+  const [flowPath, setFlowPath] = useState<FlowPath | null>(null)
+  const flowGroupRef = useRef<THREE.Group>(null)
+  // The vessel's whole centre line (the stretch between ① ② and the vessel on from both ends),
+  // worked out once for each measurement.
+  const wholeVesselRef = useRef<{ sweep: object; path: Omit<FlowPath, 'ffr'> } | null>(null)
   const lastSweepRef = useRef<{
     centres: THREE.Vector3[]
     profile: LesionProfileSample[]
@@ -1403,6 +1418,69 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     return '中間'
   }
 
+  // Runs `take` with the flow effect off, the frame drawn again without it, then puts it back:
+  // the saved pictures and the PDF never show the moving bands.
+  function withoutFlow<T>(take: () => T): T {
+    const restore = hideFlow()
+    try {
+      return take()
+    } finally {
+      restore()
+    }
+  }
+
+  // Hides the flow and draws the frame again without it; the returned function shows it again.
+  function hideFlow(): () => void {
+    const group = flowGroupRef.current
+    const three = threeStateRef.current
+    if (!group || !group.visible || !three) return () => {}
+    group.visible = false
+    three.gl.render(three.scene, three.camera)
+    return () => {
+      group.visible = true
+    }
+  }
+
+  // The flow along the whole vessel (Aki 11/26), not only between ① and ②: the centre line between
+  // them with the vessel followed on beyond both, until it ends or splits.
+  function wholeVesselPath(sweep: { centres: THREE.Vector3[]; profile: LesionProfileSample[] }) {
+    if (wholeVesselRef.current?.sweep === sweep) return wholeVesselRef.current.path
+    const root = modelGroupRef.current
+    const count = Math.min(sweep.centres.length, sweep.profile.length)
+    if (!root || count < 2) return null
+    root.updateMatrixWorld(true)
+    const span = Math.min(6, count - 1)
+    const before = extendVesselSweep(
+      root,
+      sweep.centres[0],
+      new THREE.Vector3().subVectors(sweep.centres[0], sweep.centres[span]),
+    )
+    const after = extendVesselSweep(
+      root,
+      sweep.centres[count - 1],
+      new THREE.Vector3().subVectors(sweep.centres[count - 1], sweep.centres[count - 1 - span]),
+    )
+    const reach = before.length > 0 ? before[before.length - 1].arc : 0
+    const refLength = sweep.profile[count - 1].arc
+    const centres: THREE.Vector3[] = []
+    const profile: LesionProfileSample[] = []
+    for (let i = before.length - 1; i >= 0; i--) {
+      centres.push(before[i].centre)
+      profile.push({ arc: reach - before[i].arc, top: before[i].top, bottom: before[i].bottom })
+    }
+    for (let i = 0; i < count; i++) {
+      centres.push(sweep.centres[i])
+      profile.push({ arc: reach + sweep.profile[i].arc, top: sweep.profile[i].top, bottom: sweep.profile[i].bottom })
+    }
+    for (const station of after) {
+      centres.push(station.centre)
+      profile.push({ arc: reach + refLength + station.arc, top: station.top, bottom: station.bottom })
+    }
+    const path = { centres, profile, refLength }
+    wholeVesselRef.current = { sweep, path }
+    return path
+  }
+
   // Looks at the picture the view shows (the model is the light grey; the background, the floor and
   // its grid are dark or blue) and picks the emptiest place for a box of `size`, near the middle.
   function findFreeSpot(size: { width: number; height: number }) {
@@ -1479,6 +1557,18 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
 
   useImperativeHandle(ref, () => ({
     resetView,
+    pauseFlow: () => hideFlow(),
+    setFlow: (flow) => {
+      if (!flow) {
+        setFlowPath(null)
+        return
+      }
+      // The flow runs along the whole vessel: the centre line between ① and ② and the vessel on from
+      // both of them, worked out once for each measurement.
+      const sweep = lastSweepRef.current
+      const whole = sweep ? wholeVesselPath(sweep) : null
+      setFlowPath(whole ? { ...whole, ffr: flow.ffr } : null)
+    },
     findFreeSpot: (size) => findFreeSpot(size),
     zoomIn: () => zoomBy(0.85),
     zoomOut: () => zoomBy(1.15),
@@ -1487,7 +1577,8 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
       if (!controls) return
       controls.mouseButtons.LEFT = tool === 'pan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE
     },
-    capture: (options) => {
+    capture: (options) =>
+      withoutFlow(() => {
       const canvasElement = containerRef.current?.querySelector('canvas')
       if (!canvasElement) return null
       // The canvas draws the space and the floor itself.
@@ -1531,7 +1622,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
         three.gl.render(three.scene, three.camera)
       }
       return outputCanvas.toDataURL('image/png')
-    },
+      }),
     measureVesselWidth: (xPercent, yPercent) => computeVesselWidth(xPercent, yPercent),
     measureAdaptiveReferenceWidth: (xPercent, yPercent, direction) => {
       const baseline = computeVesselWidth(xPercent, yPercent)
@@ -1815,6 +1906,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
         gl={{ alpha: true, preserveDrawingBuffer: true, localClippingEnabled: true }}
       >
         <SceneAccessor stateRef={threeStateRef} />
+        {flowPath && <FlowLines path={flowPath} groupRef={flowGroupRef} />}
         {onModelSize && <ModelSizeReporter groupRef={modelGroupRef} onSize={onModelSize} />}
         <ambientLight intensity={0.7} />
         <directionalLight position={[5, 8, 5]} intensity={1.1} />

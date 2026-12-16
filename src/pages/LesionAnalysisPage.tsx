@@ -391,6 +391,8 @@ function LesionAnalysisPageContent() {
   const [activeTool, setActiveTool] = useState<ViewerTool>('rotate')
   // Rotate vs move for the left mouse button while the slice tool is on
   // (activeTool is 'slice' then, so it can't carry that choice itself).
+  // The blood flow effect on the vessel: off until the user switches it on (Aki 12/16).
+  const [flowOn, setFlowOn] = useState(false)
   const [slicePan, setSlicePan] = useState(false)
   // Whether the scissors has put the model in place with ① and ② on the cross.
   // From then on the model can no longer be turned or moved, only zoomed and
@@ -515,6 +517,20 @@ function LesionAnalysisPageContent() {
       window.removeEventListener('resize', place)
     }
   }, [activeTool, rangeUpdated, sliceAligned, cameraState])
+  // The blood flow (Aki 11/25, 11/26; removed 12/15; back 12/16 as a switch, off to begin with):
+  // light-blue streamlines run along the whole vessel the two points are on, only after the FFR has
+  // been measured and only while the switch is on. Not on a saved capture, which is a picture.
+  useEffect(() => {
+    const ffr = measurement?.ffrValue
+    const on =
+      flowOn &&
+      !viewFrame &&
+      annotations.length === 2 &&
+      selectedLesion.stenosisRate !== '' &&
+      typeof ffr === 'number' &&
+      Number.isFinite(ffr)
+    canvasRef.current?.setFlow(on ? { ffr } : null)
+  }, [flowOn, annotations, selectedLesion.stenosisRate, measurement, viewFrame])
   // The hint over ③ goes for good once ③ has been used; the one inside ③ once it is closed.
   const { isDismissed: isSliceHintDismissed, dismiss: dismissSliceHint } =
     useGuidanceDismissed('slice-mode-hint')
@@ -1680,6 +1696,17 @@ function LesionAnalysisPageContent() {
     }
   }
 
+  // The view as shown (captureViewAsShown), without the blood flow effect: it is only on the
+  // screen, never in a saved picture or the PDF.
+  async function captureShownWithoutFlow(view: HTMLElement) {
+    const resume = canvasRef.current?.pauseFlow()
+    try {
+      return await captureViewAsShown(view)
+    } finally {
+      resume?.()
+    }
+  }
+
   // The values and the picture of what is on screen now (or of the saved capture that is
   // open), the picture as 保存 takes it.
   async function currentCapture(): Promise<ReportCapture> {
@@ -1687,7 +1714,7 @@ function LesionAnalysisPageContent() {
     const image =
       viewFrame || !canvasAreaRef.current
         ? plain()
-        : await captureViewAsShown(canvasAreaRef.current).catch((error) => {
+        : await captureShownWithoutFlow(canvasAreaRef.current).catch((error) => {
             console.error(error)
             return plain()
           })
@@ -1808,7 +1835,7 @@ function LesionAnalysisPageContent() {
       // close-up if that can't be drawn, rather than no image.
       const plain = () => snapshotImage ?? canvasRef.current?.capture() ?? ''
       const image = canvasAreaRef.current
-        ? await captureViewAsShown(canvasAreaRef.current).catch((error) => {
+        ? await captureShownWithoutFlow(canvasAreaRef.current).catch((error) => {
             console.error(error)
             return plain()
           })
@@ -2203,6 +2230,28 @@ function LesionAnalysisPageContent() {
                 {/* Shown with the FFR result, not before: no empty boxes. */}
                 {measurement && <PressurePointsPanel pa={livePa} pd={livePd} />}
                 <AnatomyGuideThumbnail />
+                {/* The blood flow switch, in the bottom-left corner above the anatomy guide; off to
+                    begin with (Aki 12/16). With the FFR result, like the pressures. */}
+                {measurement && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={flowOn}
+                    aria-label="血流"
+                    data-ffr-keep-clear
+                    onClick={() => setFlowOn((on) => !on)}
+                    className="absolute bottom-[7.375rem] left-4 flex items-center gap-2 rounded-full border border-gray-100 bg-white py-1 pl-3 pr-1.5 text-[0.6875rem] font-medium text-gray-600 shadow-sm transition hover:bg-gray-50"
+                  >
+                    血流
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[0.625rem] font-semibold ${
+                        flowOn ? 'bg-sky-500 text-white' : 'bg-gray-200 text-gray-500'
+                      }`}
+                    >
+                      {flowOn ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                )}
                 <AnimatePresence>
                 {activeTool === 'slice' && (
                   // Fixed to the 3D view; the model is what moves. The vertical
