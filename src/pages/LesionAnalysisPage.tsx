@@ -738,6 +738,8 @@ function LesionAnalysisPageContent() {
     [],
   )
   const lineMeasuredKeyRef = useRef('')
+  // Where ① and ② were when the colour on the vessel was last painted.
+  const paintedEndsRef = useRef('')
   const draggingLineRef = useRef<'proximal' | 'distal' | null>(null)
   const draggingRowRef = useRef(false)
   // Whether ① and ② were actually moved by the horizontal line being dragged.
@@ -800,6 +802,20 @@ function LesionAnalysisPageContent() {
     // alignSliceView only reads refs and sets state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTool, annotations, sliceAligned])
+
+  // The colour on the vessel runs from ① to ② (Aki 12/16), so when a point is slid along the vessel
+  // (the lines in ③, or the horizontal line) the colour is painted again between the points as they
+  // are now, once they have stopped moving.
+  const resultShown = measurement !== null
+  useEffect(() => {
+    if (!resultShown || annotations.length !== 2) return
+    const key = annotations.map((point) => point.worldPoint?.join(',') ?? '').join('|')
+    if (key === paintedEndsRef.current) return
+    const timer = window.setTimeout(paintMeasuredStretch, 200)
+    return () => window.clearTimeout(timer)
+    // paintMeasuredStretch reads what the dependencies below hold.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultShown, annotations])
 
   if (!validModel && !viewFrame) {
     return <Navigate to="/data/3d-analysis" state={{ dataRecordId }} replace />
@@ -1029,6 +1045,7 @@ function LesionAnalysisPageContent() {
     setLesionShape(null)
     setSnapshotImage(null)
     canvasRef.current?.clearSelection()
+    paintedEndsRef.current = ''
     setIsAnnotating(true)
   }
 
@@ -1154,6 +1171,23 @@ function LesionAnalysisPageContent() {
     } finally {
       setIsOpeningSaved(false)
     }
+  }
+
+  // Colours the vessel between ① and ② as they are now, and notes where, so that it is only done
+  // again when a point has moved (see the effect below).
+  function paintMeasuredStretch() {
+    const [first, second] = annotations
+    const referenceDiameter = Number(params.avgDiameter)
+    if (!first || !second || !(referenceDiameter > 0)) return
+    paintedEndsRef.current = [first, second].map((point) => point.worldPoint?.join(',') ?? '').join('|')
+    canvasRef.current?.highlightSegment(
+      first.x,
+      first.y,
+      second.x,
+      second.y,
+      referenceDiameter,
+      first.worldPoint && second.worldPoint ? [first.worldPoint, second.worldPoint] : undefined,
+    )
   }
 
   function handleBloodPressureChange(value: string) {
@@ -1509,19 +1543,7 @@ function LesionAnalysisPageContent() {
     }))
 
     if (!measurement) {
-      const referenceDiameter = Number(params.avgDiameter)
-      if (referenceDiameter > 0) {
-        canvasRef.current?.highlightSegment(
-          annotations[0].x,
-          annotations[0].y,
-          annotations[1].x,
-          annotations[1].y,
-          referenceDiameter,
-          annotations[0].worldPoint && annotations[1].worldPoint
-            ? [annotations[0].worldPoint, annotations[1].worldPoint]
-            : undefined,
-        )
-      }
+      paintMeasuredStretch()
       setIsCalculatingFfr(true)
       captureSnapshotAfterRender({ x: target.x, y: target.y }).finally(() =>
         setIsCalculatingFfr(false),

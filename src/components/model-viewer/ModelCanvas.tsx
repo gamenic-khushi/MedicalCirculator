@@ -702,8 +702,17 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     y2: number,
     worldEnds?: [[number, number, number], [number, number, number]],
   ): boolean {
-    const sweep = lastSweepRef.current
     const root = modelGroupRef.current
+    // The colour is for the two points on the screen now (①② can have been slid along the vessel
+    // since the last measurement), so the vessel is measured between exactly those.
+    let sweep = lastSweepRef.current
+    if (worldEnds) {
+      const moved = (point: THREE.Vector3, to: [number, number, number]) => point.distanceTo(new THREE.Vector3(...to)) > 1e-4
+      if (!sweep || moved(sweep.ends[0], worldEnds[0]) || moved(sweep.ends[1], worldEnds[1])) {
+        runSweep(worldEnds[0], worldEnds[1])
+        sweep = lastSweepRef.current
+      }
+    }
     if (!sweep || !root) return false
     const count = Math.min(sweep.centres.length, sweep.profile.length)
     if (count < 2) return false
@@ -718,7 +727,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     if (lastPoint.distanceTo(centres[count - 1]) > radii[count - 1] * 3) return false
     // The colour starts in the plane through ① and ends in the plane through ②: the planes the
     // measurement cut the vessel by, through the two points themselves.
-    const planes = segmentCutPlanes(...sweep.ends)
+    const planes = segmentCutPlanes(firstPoint, lastPoint)
     if (!planes) return false
 
     root.updateMatrixWorld(true)
@@ -762,6 +771,28 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     segmentPaintRef.current = painted
     showSegmentPaint(true)
     return true
+  }
+
+  // Measures the vessel between ① and ② and keeps the result as the latest sweep.
+  function runSweep(proximalWorld: [number, number, number], distalWorld: [number, number, number]) {
+    const modelGroup = modelGroupRef.current
+    if (!modelGroup) return null
+    modelGroup.updateMatrixWorld(true)
+    const camera = threeStateRef.current?.camera
+    camera?.updateMatrixWorld()
+    const result = measureVesselSweep(
+      modelGroup,
+      new THREE.Vector3(...proximalWorld),
+      new THREE.Vector3(...distalWorld),
+      camera ? new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize() : undefined,
+    )
+    if (!result) return null
+    lastSweepRef.current = {
+      centres: result.centres,
+      profile: result.profile,
+      ends: [new THREE.Vector3(...proximalWorld), new THREE.Vector3(...distalWorld)],
+    }
+    return result
   }
 
   function emitCameraChange() {
@@ -1509,23 +1540,8 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     },
     measureLesionPosition: (xPercent, yPercent) => computeLesionPosition(xPercent, yPercent),
     measureLesionSweep: (proximalWorld, distalWorld) => {
-      const modelGroup = modelGroupRef.current
-      if (!modelGroup) return null
-      modelGroup.updateMatrixWorld(true)
-      const camera = threeStateRef.current?.camera
-      camera?.updateMatrixWorld()
-      const result = measureVesselSweep(
-        modelGroup,
-        new THREE.Vector3(...proximalWorld),
-        new THREE.Vector3(...distalWorld),
-        camera ? new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize() : undefined,
-      )
+      const result = runSweep(proximalWorld, distalWorld)
       if (!result) return null
-      lastSweepRef.current = {
-        centres: result.centres,
-        profile: result.profile,
-        ends: [new THREE.Vector3(...proximalWorld), new THREE.Vector3(...distalWorld)],
-      }
       reportCutFraction()
       return {
         proximalDiameter: result.proximalDiameter,
