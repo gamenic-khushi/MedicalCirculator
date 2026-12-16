@@ -6,10 +6,6 @@ import type * as THREE from 'three'
 // wall is fully coloured, and the colour fades out by WALL_NONE (a branch leaving the stretch, say).
 const WALL_FULL = 1.2
 const WALL_NONE = 1.5
-// The colour fades in and out across the cuts at ① and ②, over this many radii on each side of the
-// cut. A vertex is either in or out, so a hard edge would run zigzag along the triangles; spread over
-// a few triangles the colour blends smoothly instead (Aki 12/16).
-const END_FADE = 0.15
 
 const smoothstep = (x: number, from: number, to: number) => {
   const t = Math.min(1, Math.max(0, (x - from) / (to - from)))
@@ -17,12 +13,14 @@ const smoothstep = (x: number, from: number, to: number) => {
 }
 
 /**
- * How much of the colour each vertex of the model gets, 0 to 1: the vessel itself between ① and ②
- * (Aki 12/15: the colour goes on the vessel, not on a rough area around ① and ②). `world` holds the
+ * How much of the wall around the measured centre line each vertex of the model is, 0 to 1 (Aki
+ * 12/15: the colour goes on the vessel, not on a rough area around ① and ②). `world` holds the
  * vertices' world positions (x, y, z one after another); `centres` and `radii` are the centre line
  * of the measurement from ① to ② and the vessel's radius at each of its stations. A vertex on the
- * wall around the centre line gets 1; the colour fades out over a short stretch across each cut, at
- * ① and at ②, and out to the side where the wall ends, so the edges are smooth, not stepped.
+ * wall gets 1, fading out to the side where the wall ends (a branch leaving the vessel). Where the
+ * stretch begins and ends is not decided here: that is the two cut planes through ① and ②, which
+ * the material applies to each pixel (see segmentPaint.ts); so a vertex a little beyond a cut still
+ * gets its weight, and the cut trims it.
  */
 export function vesselSegmentWeights(
   world: ArrayLike<number>,
@@ -35,7 +33,6 @@ export function vesselSegmentWeights(
   if (stations < 2) return weights
 
   const segments = stations - 1
-  const arc = new Float64Array(stations)
   const ax = new Float64Array(segments)
   const ay = new Float64Array(segments)
   const az = new Float64Array(segments)
@@ -56,9 +53,7 @@ export function vesselSegmentWeights(
     dy[i] = b.y - a.y
     dz[i] = b.z - a.z
     lengthSq[i] = dx[i] * dx[i] + dy[i] * dy[i] + dz[i] * dz[i]
-    arc[i + 1] = arc[i] + Math.sqrt(lengthSq[i])
   }
-  const total = arc[stations - 1]
   for (let i = 0; i < stations; i++) {
     const c = centres[i]
     if (c.x < low[0]) low[0] = c.x
@@ -82,7 +77,6 @@ export function vesselSegmentWeights(
 
     let bestDistance = Infinity
     let bestSegment = -1
-    let bestRaw = 0
     let bestT = 0
     for (let i = 0; i < segments; i++) {
       if (lengthSq[i] === 0) continue
@@ -95,22 +89,12 @@ export function vesselSegmentWeights(
       if (distance < bestDistance) {
         bestDistance = distance
         bestSegment = i
-        bestRaw = raw
         bestT = t
       }
     }
     if (bestSegment < 0) continue
     const radius = radii[bestSegment] + (radii[bestSegment + 1] - radii[bestSegment]) * bestT
-    // How far along the stretch, in length from ①. Before ① and after ② it runs on, past the ends.
-    const pastStart = bestSegment === 0 && bestRaw < 0
-    const pastEnd = bestSegment === segments - 1 && bestRaw > 1
-    const along = arc[bestSegment] + Math.sqrt(lengthSq[bestSegment]) * (pastStart || pastEnd ? bestRaw : bestT)
-    const fadeStart = END_FADE * radii[0]
-    const fadeEnd = END_FADE * radii[stations - 1]
-    const lengthwise = smoothstep(along, -fadeStart, fadeStart) * smoothstep(total - along, -fadeEnd, fadeEnd)
-    if (lengthwise === 0) continue
-    const sideways = 1 - smoothstep(Math.sqrt(bestDistance) / radius, WALL_FULL, WALL_NONE)
-    weights[v] = lengthwise * sideways
+    weights[v] = 1 - smoothstep(Math.sqrt(bestDistance) / radius, WALL_FULL, WALL_NONE)
   }
   return weights
 }

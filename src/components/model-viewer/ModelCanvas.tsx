@@ -28,6 +28,7 @@ import { vesselSegmentWeights } from '@/lib/vesselSegmentWeights'
 import type { CameraState } from '@/types/viewerState'
 
 import { Model3D } from './Model3D'
+import { createSegmentUniforms, patchMeshMaterials, segmentCutPlanes } from './segmentPaint'
 import { SliceCapMeshes } from './SliceCapMeshes'
 import { ViewerEnvironment } from './ViewerEnvironment'
 
@@ -378,9 +379,11 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
   const threeStateRef = useRef<ThreeState | null>(null)
   const paintedMeshRef = useRef<THREE.Mesh | null>(null)
   const lastHighlightRef = useRef<{ points: THREE.Vector3[]; radius: number } | null>(null)
-  // The colour on the measured stretch of vessel: for each mesh painted, how much of the
-  // highlight each vertex has (see paintMeasuredStretch).
+  // The colour on the measured stretch of vessel: the meshes it is on, each with how much of the wall
+  // around the centre line each vertex is (its `segLat`), and the two cut planes at ① and ②, which
+  // the meshes' materials colour by (see paintMeasuredStretch).
   const segmentPaintRef = useRef<{ mesh: THREE.Mesh; weights: Float32Array }[] | null>(null)
+  const segmentUniformsRef = useRef(createSegmentUniforms(HIGHLIGHT_COLOR))
   const modelGroupRef = useRef<THREE.Group>(null)
   const floorRef = useRef<THREE.Group>(null)
   const [slicePlane, setSlicePlane] = useState<THREE.Plane | null>(null)
@@ -419,7 +422,12 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
   const pendingSliceModeRef = useRef<'full' | 'focus'>('full')
   // The centre line of the lesion measured last (a station every few percent of
   // a diameter, with the length reached at each), to place the cut along it.
-  const lastSweepRef = useRef<{ centres: THREE.Vector3[]; profile: LesionProfileSample[] } | null>(null)
+  const lastSweepRef = useRef<{
+    centres: THREE.Vector3[]
+    profile: LesionProfileSample[]
+    // The two surface points it was measured between: ① and ②.
+    ends: [THREE.Vector3, THREE.Vector3]
+  } | null>(null)
 
   useEffect(() => {
     sliceModeRef.current = sliceMode
@@ -671,20 +679,17 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     colorAttr.needsUpdate = true
   }
 
-  function paintWeights(mesh: THREE.Mesh, weights: Float32Array) {
-    const colorAttr = mesh.geometry.getAttribute('color') as THREE.BufferAttribute | undefined
-    if (!colorAttr) return
-    const blended = new THREE.Color()
-    for (let i = 0; i < colorAttr.count; i += 1) {
-      blended.copy(WHITE).lerp(HIGHLIGHT_COLOR, weights[i] ?? 0)
-      colorAttr.setXYZ(i, blended.r, blended.g, blended.b)
-    }
-    colorAttr.needsUpdate = true
+  // Switches the colour on the measured stretch on or off (the cut planes are in the uniforms).
+  function showSegmentPaint(show: boolean) {
+    const painted = segmentPaintRef.current
+    segmentUniformsRef.current.uSegActive.value = show && painted ? 1 : 0
+    // A material that has been replaced since (a new colour) is patched again.
+    if (show) for (const { mesh } of painted ?? []) patchMeshMaterials(mesh, segmentUniformsRef.current)
   }
 
   function clearSegmentPaint() {
-    for (const { mesh } of segmentPaintRef.current ?? []) resetMeshColors(mesh)
     segmentPaintRef.current = null
+    showSegmentPaint(false)
   }
 
   // Colours the vessel itself between ① and ② (Aki 12/15): every vertex of the wall around the
@@ -711,6 +716,10 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     if (!firstPoint || !lastPoint) return false
     if (firstPoint.distanceTo(centres[0]) > radii[0] * 3) return false
     if (lastPoint.distanceTo(centres[count - 1]) > radii[count - 1] * 3) return false
+    // The colour starts in the plane through ① and ends in the plane through ②: the planes the
+    // measurement cut the vessel by, through the two points themselves.
+    const planes = segmentCutPlanes(...sweep.ends)
+    if (!planes) return false
 
     root.updateMatrixWorld(true)
     const painted: { mesh: THREE.Mesh; weights: Float32Array }[] = []
@@ -737,8 +746,21 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     paintedMeshRef.current = null
     lastHighlightRef.current = null
     clearSegmentPaint()
-    for (const { mesh, weights } of painted) paintWeights(mesh, weights)
+    const uniforms = segmentUniformsRef.current
+    uniforms.uSegOrigin.value.copy(planes.origin)
+    uniforms.uSegNormal.value.copy(planes.normal)
+    uniforms.uSegLength.value = planes.length
+    for (const { mesh, weights } of painted) {
+      mesh.geometry.setAttribute('segLat', new THREE.BufferAttribute(weights, 1))
+    }
+    // Every other mesh of the model is given no weight, so none of it takes the colour.
+    for (const mesh of meshes) {
+      if (!painted.some((entry) => entry.mesh === mesh)) {
+        mesh.geometry.setAttribute('segLat', new THREE.BufferAttribute(new Float32Array(mesh.geometry.getAttribute('position').count), 1))
+      }
+    }
     segmentPaintRef.current = painted
+    showSegmentPaint(true)
     return true
   }
 
@@ -1499,7 +1521,11 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
         camera ? new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize() : undefined,
       )
       if (!result) return null
-      lastSweepRef.current = { centres: result.centres, profile: result.profile }
+      lastSweepRef.current = {
+        centres: result.centres,
+        profile: result.profile,
+        ends: [new THREE.Vector3(...proximalWorld), new THREE.Vector3(...distalWorld)],
+      }
       reportCutFraction()
       return {
         proximalDiameter: result.proximalDiameter,
@@ -1752,10 +1778,10 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     },
     hideHighlight: () => {
       if (paintedMeshRef.current) resetMeshColors(paintedMeshRef.current)
-      for (const { mesh } of segmentPaintRef.current ?? []) resetMeshColors(mesh)
+      showSegmentPaint(false)
     },
     showHighlight: () => {
-      for (const { mesh, weights } of segmentPaintRef.current ?? []) paintWeights(mesh, weights)
+      showSegmentPaint(true)
       if (paintedMeshRef.current && lastHighlightRef.current) {
         paintVesselFill(
           paintedMeshRef.current,
