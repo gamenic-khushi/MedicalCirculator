@@ -85,7 +85,7 @@ test.describe('numerical accuracy on a real model, through the screen', () => {
       inAppFrame([P1, P2]),
     )
     await expect(field(page, '病変近位径')).not.toHaveValue('', { timeout: 120_000 })
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 90_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 90_000 })
 
     const read = async (label: string) => Number(await field(page, label).inputValue())
     const shown = {
@@ -96,7 +96,7 @@ test.describe('numerical accuracy on a real model, through the screen', () => {
       length: await read('狭窄長'),
       rate: await read('狭窄率'),
     }
-    const ffr = Number((await page.getByText(/FFR-\s*0\.\d+/).innerText()).match(/0\.\d+/)![0])
+    const ffr = Number((await page.getByText(/FFR\s*0\.\d+/).innerText()).match(/0\.\d+/)![0])
     const formula = computeFfrCubic({ dp: shown.dp, dd: shown.dd, a: shown.minA, l: shown.length, p: 100 })
     console.log('REAL SCREEN ' + JSON.stringify({ shown, ffr, formula: +formula.toFixed(4) }))
 

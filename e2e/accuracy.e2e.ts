@@ -71,8 +71,8 @@ test.describe('numerical accuracy on a vessel of known dimensions', () => {
     // FFR for 100 mmHg: the displayed value is the formula's value for the displayed inputs.
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 40_000 })
-    const shown = Number((await page.getByText(/FFR-\s*0\.\d+/).innerText()).match(/0\.\d+/)![0])
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 40_000 })
+    const shown = Number((await page.getByText(/FFR\s*0\.\d+/).innerText()).match(/0\.\d+/)![0])
     const expected = computeFfrCubic({ dp: m.dp, dd: m.dd, a: m.minA, l: m.length, p: 100 })
     console.log('ACCURACY (FFR)', JSON.stringify({ shown, expected: +expected.toFixed(4) }))
     expect(Math.abs(shown - expected)).toBeLessThan(0.0051) // shown with two decimals
@@ -99,9 +99,9 @@ test.describe('numerical accuracy on a vessel of known dimensions', () => {
     for (const pressure of [80, 100, 120]) {
       await page.locator('input[type=number]').first().fill(String(pressure))
       await page.getByRole('button', { name: 'FFRを計算' }).click()
-      await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 40_000 })
+      await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 40_000 })
       await page.waitForTimeout(600)
-      const shown = Number((await page.getByText(/FFR-\s*0\.\d+/).innerText()).match(/0\.\d+/)![0])
+      const shown = Number((await page.getByText(/FFR\s*0\.\d+/).innerText()).match(/0\.\d+/)![0])
       const expected = computeFfrCubic({ dp: m.dp, dd: m.dd, a: m.minA, l: m.length, p: pressure })
       results[pressure] = { shown, expected: +expected.toFixed(4) }
       expect(Math.abs(shown - expected)).toBeLessThan(0.0051)

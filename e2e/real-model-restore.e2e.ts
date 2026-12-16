@@ -83,7 +83,7 @@ test.describe('編集 brings back ① ② on a real model', () => {
       inAppFrame([P1, P2]),
     )
     await expect(field(page, '病変近位径')).not.toHaveValue('', { timeout: 120_000 })
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 90_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 90_000 })
     const measured = await field(page, '最小断面積').inputValue()
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 30_000 })
@@ -107,7 +107,7 @@ test.describe('編集 brings back ① ② on a real model', () => {
     await page.locator('tbody').getByTitle('編集').click()
     await expect(field(page, '病変近位径')).not.toHaveValue('', { timeout: 150_000 })
     await expect(field(page, '最小断面積')).toHaveValue(measured, { timeout: 60_000 })
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 60_000 })
     // ① and ② are back on the vessel (the next step is on the screen).
     await expect(page.getByRole('button', { name: /^④/ })).toBeVisible()
   })

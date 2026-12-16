@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import { computeFfrLabelPosition } from '@/lib/ffrLabelPosition'
 
-// The FFR card as the browser draws it: 124 × 196 px, hanging from the end of
-// the leader line away from the lesion, with its 1.0/0.5/0.0 scale (32 px)
-// on the far side. The small card, for cramped views, is 124 × 74 px with no
-// scale. ① and ② are 20 px circles.
+// The FFR card as the browser draws it: 164 × 120 px, hanging from the end of
+// the leader line away from the lesion, with its 1.0/0.5/0.0 scale inside it.
+// The small card, for cramped views, is 124 × 74 px with no scale. ① and ② are 20 px circles.
 const view = { width: 640, height: 480 }
 const pct = (x: number, y: number, bounds = view) => ({ x: (x / bounds.width) * 100, y: (y / bounds.height) * 100 })
 const cardAt = (x: number, y: number, lesionX: number, compact: boolean) => {
-  const [width, height, scale] = compact ? [124, 74, 0] : [124, 196, 32]
+  const [width, height, scale] = compact ? [124, 74, 0] : [164, 120, 0]
   return x >= lesionX
     ? { left: x - scale, right: x + width, top: y, bottom: y + height }
     : { left: x - width - scale, right: x, top: y, bottom: y + height }
@@ -127,8 +126,8 @@ function pushedOut(a: Point, b: Point, offset: Point, keepClear: Record<string, 
   const y = mid.y + offset.y
   const card =
     x >= mid.x
-      ? { left: x - 32, right: x + 124, top: y, bottom: y + 196 }
-      : { left: x - 124 - 32, right: x, top: y, bottom: y + 196 }
+      ? { left: x, right: x + 164, top: y, bottom: y + 120 }
+      : { left: x - 164, right: x, top: y, bottom: y + 120 }
   const near = (r: Rect, gap: number) =>
     r.left < card.right + gap && r.right > card.left - gap && r.top < card.bottom + gap && r.bottom > card.top - gap
   const point = (p: Point) => ({ left: p.x, right: p.x, top: p.y, bottom: p.y })
@@ -193,15 +192,14 @@ describe('computeFfrLabelPosition', () => {
     const x = (labelX / 100) * bounds.width
     const y = (labelY / 100) * bounds.height
     // The full card no longer fits left of ① in this view (it is wider now), so it is the small one.
-    const [height, scale] = compact ? [74, 0] : [196, 32]
-    const card = x >= mid.x ? { left: x - scale, right: x + 124, top: y, bottom: y + height } : { left: x - 124 - scale, right: x, top: y, bottom: y + height }
+    const [width, height] = compact ? [124, 74] : [164, 120]
+    const card = x >= mid.x ? { left: x, right: x + width, top: y, bottom: y + height } : { left: x - width, right: x, top: y, bottom: y + height }
     const on = (p: Point) => p.x > card.left - 10 && p.x < card.right + 10 && p.y > card.top - 10 && p.y < card.bottom + 10
     expect([a, b, mid].filter(on)).toEqual([])
   })
 
-  it('uses the small card where the full one has no free spot (1180 px window, scissors view, zoomed in)', () => {
-    // The full card covered ② and the zoom-out button here: the depth slider
-    // makes the top-right buttons tall, and Pa/Pd and the toolbar fill the bottom.
+  it('keeps the card off ②, the buttons and the panels in a 1180 px window, scissors view, zoomed in', () => {
+    // The depth slider makes the top-right buttons tall, and Pa/Pd and the toolbar fill the bottom.
     const bounds = { width: 516.5, height: 480 }
     const controls1180 = {
       'top-left buttons': { left: 16, top: 16, right: 50, bottom: 92 },
@@ -211,14 +209,20 @@ describe('computeFfrLabelPosition', () => {
       toolbar: { left: 183, top: 422, right: 333, bottom: 464 },
     }
     const [a, b] = [{ x: 136.7, y: 240 }, { x: 379.8, y: 240 }]
-    expect(place(a, b, controls1180, undefined, false, bounds).compact).toBe(true)
     expect(covered(a, b, controls1180, undefined, false, bounds)).toEqual([])
+  })
+
+  it('uses the small card where the full one has no free spot (a narrow, short view)', () => {
+    const bounds = { width: 340, height: 230 }
+    const [a, b] = [{ x: 50, y: 115 }, { x: 290, y: 115 }]
+    expect(place(a, b, {}, undefined, false, bounds).compact).toBe(true)
+    expect(covered(a, b, {}, undefined, false, bounds)).toEqual([])
   })
 
   it('keeps a small card small until the full one fits well clear, so it does not flip between them', () => {
     // A short view and a long, level ①–② halfway down: the full card fits only
     // on the vessel between ① and the lesion, the small one well clear above it.
-    const bounds = { width: 640, height: 400 }
+    const bounds = { width: 640, height: 280 }
     const [a, b] = [{ x: 40, y: 200 }, { x: 600, y: 200 }]
     expect(place(a, b, {}, undefined, false, bounds).compact).toBe(false)
     expect(place(a, b, {}, undefined, true, bounds).compact).toBe(true)

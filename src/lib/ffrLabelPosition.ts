@@ -2,13 +2,11 @@ const LABEL_OFFSET_PX = 130
 const LABEL_MARGIN_X_PX = 90
 // The result card hangs below the point returned here: to its right when the
 // point is right of the lesion, to its left otherwise (see FfrResultOverlay).
-const CARD_WIDTH_PX = 124
-// The full card's height, and its 1.0/0.5/0.0 scale beside it, on the side
-// away from the lesion; then the small card, for when the full one has no
-// free spot: 狭窄率 and the big FFR value on two lines, no scale. (The FFR value
-// is large so that it is easy to find, Aki 12/15, hence taller than before.)
-const FULL_CARD = { height: 196, scale: 32 }
-const COMPACT_CARD = { height: 74, scale: 0 }
+// The full card: 狭窄率 and the big FFR value beside the 1.0/0.5/0.0 scale, all inside the one box
+// (Aki 12/16); then the small card, for when the full one has no free spot: 狭窄率 and the FFR
+// value on two lines, no scale. Both sizes are as the browser draws them (see FfrResultOverlay).
+const FULL_CARD = { width: 164, height: 120 }
+const COMPACT_CARD = { width: 124, height: 74 }
 const EDGE_GAP_PX = 16
 // Below the diameter labels on the scissors' lines (4.5rem from the top).
 const LABEL_MIN_TOP_PX = 96
@@ -96,18 +94,18 @@ export function computeFfrLabelPosition(
 
   // For a card of this size: the usual spots, whether a spot is well clear
   // (`wanted`) or just clear (`needed`), and the clear spot nearest another.
-  const layout = ({ height, scale }: typeof FULL_CARD) => {
+  const layout = ({ width, height }: typeof FULL_CARD) => {
     const lowestY = bounds.height - height - EDGE_GAP_PX
     const spots = spotsFor(height).map(([side, dy]) => ({
       x:
         side > 0
           ? Math.min(
               Math.max(targetXPx + LABEL_OFFSET_PX, LABEL_MARGIN_X_PX),
-              bounds.width - CARD_WIDTH_PX - EDGE_GAP_PX,
+              bounds.width - width - EDGE_GAP_PX,
             )
           : Math.max(
               Math.min(targetXPx - LABEL_OFFSET_PX, bounds.width - EDGE_GAP_PX),
-              CARD_WIDTH_PX + scale + EDGE_GAP_PX,
+              width + EDGE_GAP_PX,
             ),
       y: Math.max(Math.min(targetYPx + dy, lowestY), LABEL_MIN_TOP_PX),
     }))
@@ -115,8 +113,8 @@ export function computeFfrLabelPosition(
     // Same rule as the overlay: the card hangs away from the lesion.
     const cardSides = (x: number) =>
       x >= targetXPx
-        ? { left: x - scale, right: x + CARD_WIDTH_PX }
-        : { left: x - CARD_WIDTH_PX - scale, right: x }
+        ? { left: x, right: x + width }
+        : { left: x - width, right: x }
     const fits = ({ x, y }: Point) => {
       const { left, right } = cardSides(x)
       return left >= EDGE_GAP_PX && right <= bounds.width - EDGE_GAP_PX && y >= LABEL_MIN_TOP_PX && y <= lowestY
@@ -138,9 +136,9 @@ export function computeFfrLabelPosition(
     // The grid, and the card flush against each edge of the view: the grid can
     // miss those by a pixel or two, and in a cramped view they may be all there is.
     const xs = [
-      EDGE_GAP_PX + scale,
-      EDGE_GAP_PX + scale + CARD_WIDTH_PX,
-      bounds.width - EDGE_GAP_PX - CARD_WIDTH_PX,
+      EDGE_GAP_PX,
+      EDGE_GAP_PX + width,
+      bounds.width - EDGE_GAP_PX - width,
       bounds.width - EDGE_GAP_PX,
     ]
     for (let x = 0; x <= bounds.width; x += GRID_PX) xs.push(x)

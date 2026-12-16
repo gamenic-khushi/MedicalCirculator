@@ -427,7 +427,7 @@ test.describe('folder list (3D解析)', () => {
     // The folder's stored model comes back (no file chooser), with the row's selection and FFR.
     await expect(field(page, '病変近位径')).toHaveValue(measured, { timeout: 60_000 })
     await expect(page.getByText('保存済みキャプチャ', { exact: true })).toHaveCount(0)
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
   })
 
   test('PDFダウンロード makes a report with the values on screen', async ({ page }) => {
@@ -442,7 +442,7 @@ test.describe('folder list (3D解析)', () => {
     await measureLesion(page)
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 40_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 40_000 })
 
     const [report] = await Promise.all([
       page.waitForEvent('popup'),
@@ -946,7 +946,7 @@ test.describe('lesion analysis page', () => {
     await expect(hint).toBeVisible()
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
     await expect(hint).toHaveCount(0)
   })
 
@@ -1133,7 +1133,7 @@ test.describe('Pa and Pd boxes', () => {
 
     await page.getByRole('button', { name: 'FFRを計算' }).click()
     await expect(boxes).toHaveCount(2, { timeout: 20_000 })
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible()
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible()
     await expect(page.getByText('100', { exact: true }).first()).toBeVisible()
   })
 })
@@ -1241,7 +1241,7 @@ test.describe('no blood flow animation (Aki 12/15)', () => {
     await measureLesion(page)
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
     await page.waitForTimeout(2500)
 
     // Once the FFR is measured nothing moves in the picture: the flow lines are gone.
@@ -1477,7 +1477,7 @@ test.describe('the saved list (解析結果一覧)', () => {
     // The name of the row that was opened is shown at the top left.
     await expect(page.getByTitle('編集中の保存データのファイル名')).toHaveText(String(row.fileName))
     await expect(page.locator('input[type=number]').first()).toHaveValue('100')
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
     await expect(page.getByRole('button', { name: /^④/ })).toBeVisible()
   })
 
@@ -1505,7 +1505,7 @@ test.describe('the saved list (解析結果一覧)', () => {
     await field(page, '病変近位径').fill('4.5')
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
 
     // The pictures of 3D狭窄形状プレビュー (縦断面 and 横断面) and the values, as they are now.
     const shown = () =>
@@ -1540,7 +1540,7 @@ test.describe('the saved list (解析結果一覧)', () => {
     await page.getByRole('button', { name: /^① 近位径/ }).click()
     await expect(field(page, '病変近位径')).toHaveValue('')
     await page.locator('tbody').getByTitle('保存済みキャプチャを開く').click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 60_000 })
     await expect(page.getByTitle('整列して断面を表示')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByLabel('奥行き')).toHaveValue('40')
     await expect(field(page, '病変近位径')).toHaveValue('4.5')
@@ -1591,7 +1591,7 @@ test.describe('the saved list (解析結果一覧)', () => {
     await measureLesion(page)
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
     await page.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 20_000 })
 
@@ -2047,7 +2047,7 @@ test.describe('the FFR notice for a short narrowing', () => {
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
     // The FFR is calculated, and a message says the 1 mm was used.
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText(/1 mm を使用しています/)).toBeVisible()
     // The value shown in the field does not change.
     expect(Number(await field(page, '狭窄長').inputValue())).toBe(length)
@@ -2233,7 +2233,7 @@ test.describe('correcting the lesion values', () => {
     await measureLesion(page)
     await page.locator('input[type=number]').first().fill('100')
     await page.getByRole('button', { name: 'FFRを計算' }).click()
-    await expect(page.getByText(/FFR-\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
 
     // The pencil that opened a second form with the same fields is gone.
     await expect(page.getByTitle('選択病変を修正')).toHaveCount(0)

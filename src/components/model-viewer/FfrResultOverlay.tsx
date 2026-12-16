@@ -15,11 +15,8 @@ interface FfrResultOverlayProps {
 }
 
 const TICKS = ['1.0', '0.5', '0.0']
-const BAR_HEIGHT = 112
-// The card's padding, 狭窄率 row, gap, the big FFR value (text-3xl, 36 px) and gap above the bar.
-const BAR_TOP_OFFSET = 10 + 16 + 6 + 36 + 6
-const TICK_COLUMN_WIDTH = 26
-const TICK_GAP = 6
+// The scale's bar. The card is this plus its padding tall (see FULL_CARD in ffrLabelPosition.ts).
+const BAR_HEIGHT = 100
 const ELBOW_LENGTH_PERCENT = 4
 
 // The result is revealed in a short sequence: the leader line draws out from
@@ -48,14 +45,16 @@ export function FfrResultOverlay({
   const stenosisRef = useHighlightOnChange<HTMLSpanElement>(String(stenosisRate))
   const ffrRef = useHighlightOnChange<HTMLSpanElement>(ffrValue.toFixed(2))
   // The FFR is what the user is looking for, so its value is the biggest thing on the card (Aki
-  // 12/15): large and bold.
-  const ffrRow = (size: string) => (
+  // 12/15, 12/16): large and bold, with a small "FFR" above it (beside it on the small card).
+  const ffrRow = (stacked: boolean) => (
     <span
       ref={ffrRef}
-      className="flex items-baseline gap-1 whitespace-nowrap rounded font-bold text-gray-900"
+      className={`flex whitespace-nowrap rounded font-bold text-gray-900 ${
+        stacked ? 'flex-col items-start gap-0.5' : 'items-baseline gap-1'
+      }`}
     >
-      <span className="text-xs font-semibold text-gray-500">FFR- </span>
-      <span className={size}>{ffrValue.toFixed(2)}</span>
+      <span className="text-xs font-semibold leading-none text-gray-500">FFR </span>
+      <span className={stacked ? 'text-4xl leading-none' : 'text-2xl leading-none'}>{ffrValue.toFixed(2)}</span>
     </span>
   )
   const stenosisRow = (
@@ -113,59 +112,50 @@ export function FfrResultOverlay({
           // The outline takes the colour of the value (green, amber, red), so the card stands out.
           boxShadow: `0 0 0 2px ${dotColor}, 0 4px 6px -1px rgb(0 0 0 / 0.12)`,
         }}
-        className={`absolute flex w-[124px] flex-col gap-1.5 rounded-xl bg-white p-2.5 ${
+        className={`absolute flex rounded-xl bg-white p-2.5 ${compact ? 'w-[124px] flex-col gap-1.5' : 'w-[164px] gap-2.5'} ${
           elbowDirection > 0 ? '' : '-translate-x-full'
         }`}
       >
         {compact ? (
           <>
             {stenosisRow}
-            {ffrRow('text-2xl')}
+            {ffrRow(false)}
           </>
         ) : (
           <>
-            <div
-              style={{
-                top: BAR_TOP_OFFSET,
-                marginRight: TICK_GAP,
-                width: TICK_COLUMN_WIDTH,
-                height: BAR_HEIGHT,
-              }}
-              className="absolute right-full text-[0.6875rem] text-slate-300"
-            >
-              {TICKS.map((tick, index) => (
-                <span
-                  key={tick}
-                  className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
-                  style={{ top: `${(index / (TICKS.length - 1)) * 100}%` }}
-                >
-                  {tick}
-                </span>
-              ))}
-            </div>
+            {/* The scale: 1.0, 0.5, 0.0, the colour bar and the pointer, all inside the card. */}
+            <div style={{ height: BAR_HEIGHT }} className="flex shrink-0 gap-1">
+              <div className="relative w-5 text-[0.6875rem] leading-none text-slate-500">
+                {TICKS.map((tick, index) => (
+                  <span
+                    key={tick}
+                    className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
+                    style={{ top: `${(index / (TICKS.length - 1)) * 100}%` }}
+                  >
+                    {tick}
+                  </span>
+                ))}
+              </div>
 
-            {stenosisRow}
+              <div className="w-2.5 shrink-0 rounded-full bg-gradient-to-b from-emerald-500 via-amber-400 to-red-500" />
 
-            {ffrRow('text-3xl')}
-
-            <div className="flex items-start gap-1">
-              <div
-                style={{ height: BAR_HEIGHT }}
-                className="w-3 shrink-0 rounded-full bg-gradient-to-b from-emerald-500 via-amber-400 to-red-500"
-              />
-
-              <div style={{ height: BAR_HEIGHT }} className="relative w-3">
+              <div className="relative w-2">
                 {/* Starts at the top of the bar (1.0) and settles on the value. */}
                 <motion.div
                   initial={{ y: (-pointerTop / 100) * BAR_HEIGHT }}
                   animate={{ y: 0 }}
                   transition={{ ...SPRING, bounce: 0.2, delay: CARD_DELAY + 0.1 }}
-                  className="absolute left-0 flex -translate-y-1/2 items-center gap-1"
+                  className="absolute left-0 -translate-y-1/2"
                   style={{ top: `${pointerTop}%` }}
                 >
-                  <span className="h-0 w-0 border-y-4 border-r-4 border-y-transparent border-r-gray-800" />
+                  <span className="block h-0 w-0 border-y-4 border-r-[7px] border-y-transparent border-r-gray-800" />
                 </motion.div>
               </div>
+            </div>
+
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
+              {stenosisRow}
+              {ffrRow(true)}
             </div>
           </>
         )}
