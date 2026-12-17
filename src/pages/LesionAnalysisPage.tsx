@@ -10,7 +10,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { Info, Pencil, X } from 'lucide-react'
+import { GripHorizontal, Info, Pencil, X } from 'lucide-react'
 
 import { GuidanceBubble } from '@/components/common/GuidanceBubble'
 import { LoadingOverlay } from '@/components/common/LoadingOverlay'
@@ -437,6 +437,12 @@ function LesionAnalysisPageContent() {
   const [closedHintFor, setClosedHintFor] = useState<string | null>(null)
   // Where the depth slider stands in the 3D view (percent of its width and height).
   const [depthSpot, setDepthSpot] = useState<{ x: number; y: number } | null>(null)
+  // The slider can be dragged by its grip (Aki 12/16); where the user has put it, it stays (until ③
+  // is left), and the automatic spot is no longer looked for.
+  const depthBoxRef = useRef<HTMLDivElement>(null)
+  const depthDragRef = useRef<{ dx: number; dy: number } | null>(null)
+  const depthMovedRef = useRef(false)
+  const [depthDragging, setDepthDragging] = useState(false)
   // How far along the steps of the work the user is, for the control that glows next:
   // the depth slider has been used (4 done), ④ 計測 was clicked once the vessel was aligned
   // (5 done).
@@ -506,9 +512,11 @@ function LesionAnalysisPageContent() {
   useEffect(() => {
     if (activeTool !== 'slice') {
       setDepthSpot(null)
+      depthMovedRef.current = false
       return
     }
     const place = () => {
+      if (depthMovedRef.current) return
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
       // Also off the hints that lie on the view (tagged data-slider-avoid).
       const view = document.querySelector('canvas')?.getBoundingClientRect()
@@ -518,7 +526,7 @@ function LesionAnalysisPageContent() {
             return { x: r.left - view.left, y: r.top - view.top, width: r.width, height: r.height }
           })
         : []
-      const spot = canvasRef.current?.findFreeSpot({ width: 5.5 * rem, height: 15.5 * rem }, avoid)
+      const spot = canvasRef.current?.findFreeSpot({ width: 5.5 * rem, height: 16.5 * rem }, avoid)
       if (spot) setDepthSpot(spot)
     }
     const timer = window.setTimeout(place, 500)
@@ -2199,8 +2207,11 @@ function LesionAnalysisPageContent() {
                 {/* The depth slider (Aki 11/26): in an empty spot near the middle of the view, clearly
                     visible, found again each time ③ is on or the view changes (it glides there). */}
                 <div
+                  ref={depthBoxRef}
                   data-ffr-keep-clear
-                  className="absolute z-10 -translate-x-1/2 -translate-y-1/2 transition-[left,top] duration-300"
+                  className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 ${
+                    depthDragging ? '' : 'transition-[left,top] duration-300'
+                  }`}
                   style={{ left: `${(depthSpot ?? DEPTH_SPOT_FALLBACK).x}%`, top: `${(depthSpot ?? DEPTH_SPOT_FALLBACK).y}%` }}
                 >
                   <AnimatePresence>
@@ -2216,6 +2227,47 @@ function LesionAnalysisPageContent() {
                   depthGlow ? 'guide-glow' : ''
                 }`}
               >
+                {/* The grip: drag it to put the slider somewhere else in the view. */}
+                <div
+                  data-depth-grip
+                  title="ドラッグして移動"
+                  aria-label="ドラッグして移動"
+                  className={`-mt-1.5 flex w-full touch-none justify-center rounded-full py-0.5 text-gray-400 hover:text-gray-600 ${
+                    depthDragging ? 'cursor-grabbing' : 'cursor-grab'
+                  }`}
+                  onPointerDown={(event) => {
+                    const box = depthBoxRef.current?.getBoundingClientRect()
+                    if (!box) return
+                    event.currentTarget.setPointerCapture(event.pointerId)
+                    depthDragRef.current = {
+                      dx: event.clientX - (box.left + box.width / 2),
+                      dy: event.clientY - (box.top + box.height / 2),
+                    }
+                    setDepthDragging(true)
+                  }}
+                  onPointerMove={(event) => {
+                    const drag = depthDragRef.current
+                    const element = depthBoxRef.current
+                    const view = element?.offsetParent?.getBoundingClientRect()
+                    if (!drag || !element || !view || view.width === 0 || view.height === 0) return
+                    const halfWidth = element.offsetWidth / 2
+                    const halfHeight = element.offsetHeight / 2
+                    const x = Math.min(Math.max(event.clientX - drag.dx - view.left, halfWidth), view.width - halfWidth)
+                    const y = Math.min(Math.max(event.clientY - drag.dy - view.top, halfHeight), view.height - halfHeight)
+                    depthMovedRef.current = true
+                    setDepthSpot({ x: (x / view.width) * 100, y: (y / view.height) * 100 })
+                  }}
+                  onPointerUp={() => {
+                    depthDragRef.current = null
+                    setDepthDragging(false)
+                  }}
+                  onPointerCancel={() => {
+                    depthDragRef.current = null
+                    setDepthDragging(false)
+                  }}
+                >
+                  <GripHorizontal className="h-4 w-4" />
+                </div>
                 <AnimatePresence>
                   {depthOutside && depthNoticeClosedAt !== depth && (
                     <GuidanceBubble

@@ -965,6 +965,49 @@ test.describe('lesion analysis page', () => {
     expect(covered).toBeLessThan(0.15)
   })
 
+  test('the depth slider can be dragged by its grip, and stays where it is put (Aki 12/16)', async ({ page }) => {
+    test.setTimeout(120_000)
+    await useFakeAppwrite(page)
+    await uploadModel(page, '奥行きを動かす学習')
+    await measureLesion(page)
+    await page.getByRole('button', { name: /^③/ }).click()
+    const slider = page.getByLabel('奥行き')
+    await expect(slider).toBeVisible({ timeout: 20_000 })
+    await page.waitForTimeout(2500)
+    const box = page.locator('[data-ffr-keep-clear]:has(input[aria-label="奥行き"])')
+    const view = (await page.locator('canvas').first().boundingBox())!
+    const before = (await box.boundingBox())!
+    const grip = (await page.locator('[data-depth-grip]').boundingBox())!
+    const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x - 120, from.y + 40, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForTimeout(400)
+    const after = (await box.boundingBox())!
+    // It went with the pointer (the box keeps its offset from the grip).
+    expect(Math.abs(after.x - (before.x - 120))).toBeLessThan(4)
+    expect(Math.abs(after.y - (before.y + 40))).toBeLessThan(4)
+    // The depth was not changed by the drag.
+    await expect(slider).toHaveValue('0')
+    // It stays there when the view changes (the automatic spot is no longer looked for).
+    await page.getByRole('button', { name: '拡大', exact: true }).click()
+    await page.waitForTimeout(1500)
+    const later = (await box.boundingBox())!
+    expect(Math.abs(later.x - after.x)).toBeLessThan(4)
+    expect(Math.abs(later.y - after.y)).toBeLessThan(4)
+    // It cannot be taken out of the view.
+    const grip2 = (await page.locator('[data-depth-grip]').boundingBox())!
+    await page.mouse.move(grip2.x + grip2.width / 2, grip2.y + grip2.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(view.x - 300, view.y - 300, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForTimeout(400)
+    const edge = (await box.boundingBox())!
+    expect(edge.x).toBeGreaterThanOrEqual(view.x - 1)
+    expect(edge.y).toBeGreaterThanOrEqual(view.y - 1)
+  })
+
   test('after 計測 a hint says to enter the blood pressure and calculate the FFR (Aki 11/26)', async ({ page }) => {
     await useFakeAppwrite(page)
     await uploadModel(page, '血圧の案内の学習')
