@@ -920,6 +920,51 @@ test.describe('lesion analysis page', () => {
     expect(covered).toBeLessThan(0.15)
   })
 
+  test('after the FFR the depth slider is off the vessel and off the result card (Aki 12/16)', async ({ page }) => {
+    test.setTimeout(120_000)
+    await useFakeAppwrite(page)
+    await uploadModel(page, '奥行きの位置の学習')
+    await measureLesion(page)
+    await page.getByRole('button', { name: /^③/ }).click()
+    const slider = page.getByLabel('奥行き')
+    await expect(slider).toBeVisible({ timeout: 20_000 })
+    await page.waitForTimeout(2500)
+    await page.getByRole('button', { name: /^④/ }).click()
+    await expect(field(page, '病変近位径')).not.toHaveValue('')
+    await page.locator('input[type=number]').first().fill('100')
+    await page.getByRole('button', { name: 'FFRを計算' }).click()
+    await expect(page.getByText(/FFR\s*0\.\d+/)).toBeVisible({ timeout: 20_000 })
+    // The slider finds a new spot once the result has coloured the vessel (it glides there).
+    await page.waitForTimeout(2500)
+    const box = (await page.locator('[data-ffr-keep-clear]:has(input[aria-label="奥行き"])').boundingBox())!
+    const card = (await page.getByText(/FFR\s*0\.\d+/).locator('xpath=ancestor::div[contains(@class,"rounded-xl")][1]').boundingBox())!
+    const apart = (a: typeof box, b: typeof box) =>
+      a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+    expect(apart(box, card)).toBe(true)
+    // The picture under the slider is hardly any of the vessel, grey or coloured by the result.
+    const covered = await page.evaluate(
+      ([x, y, w, h]) => {
+        const canvas = document.querySelector('canvas')!
+        const view = canvas.getBoundingClientRect()
+        const probe = document.createElement('canvas')
+        probe.width = Math.round(w)
+        probe.height = Math.round(h)
+        const context = probe.getContext('2d')!
+        context.drawImage(canvas, ((x - view.x) / view.width) * canvas.width, ((y - view.y) / view.height) * canvas.height, (w / view.width) * canvas.width, (h / view.height) * canvas.height, 0, 0, probe.width, probe.height)
+        const data = context.getImageData(0, 0, probe.width, probe.height).data
+        let vessel = 0
+        for (let k = 0; k < data.length; k += 4) {
+          const [r, g, b] = [data[k], data[k + 1], data[k + 2]]
+          const spread = Math.max(r, g, b) - Math.min(r, g, b)
+          if (((r + g + b) / 3 > 105 && spread < 30) || (Math.max(r, g, b) > 70 && spread > 45 && b < Math.max(r, g) * 0.75)) vessel += 1
+        }
+        return vessel / (data.length / 4)
+      },
+      [box.x, box.y, box.width, box.height],
+    )
+    expect(covered).toBeLessThan(0.15)
+  })
+
   test('after 計測 a hint says to enter the blood pressure and calculate the FFR (Aki 11/26)', async ({ page }) => {
     await useFakeAppwrite(page)
     await uploadModel(page, '血圧の案内の学習')

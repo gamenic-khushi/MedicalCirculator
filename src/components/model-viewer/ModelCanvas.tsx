@@ -30,6 +30,7 @@ import type { CameraState } from '@/types/viewerState'
 import { FlowLines, type FlowPath } from './FlowLines'
 import { Model3D } from './Model3D'
 import { ffrColor } from '@/lib/ffrColor'
+import { isVesselPixel } from '@/lib/vesselPixel'
 import { createSegmentUniforms, patchMeshMaterials, segmentCutPlanes } from './segmentPaint'
 import { SliceCapMeshes } from './SliceCapMeshes'
 import { ViewerEnvironment } from './ViewerEnvironment'
@@ -155,7 +156,11 @@ export interface ModelCanvasHandle {
   // Where something of this size (in px) fits in the view without covering the model: the middle of
   // the emptiest place near the centre, as a percentage of the view's width and height; null when
   // the view is not drawn yet. Used to put the depth slider where it is clearly visible (Aki 11/26).
-  findFreeSpot: (size: { width: number; height: number }) => { x: number; y: number } | null
+  // `avoid`: boxes (pixels from the view's top-left corner) to stay off as well, e.g. a hint.
+  findFreeSpot: (
+    size: { width: number; height: number },
+    avoid?: { x: number; y: number; width: number; height: number }[],
+  ) => { x: number; y: number } | null
   // Stops the flow effect and draws the frame without it, for a picture that is about to be
   // taken of the page (the DOM is drawn from the canvas as it is); the function it returns
   // puts the effect back.
@@ -1485,9 +1490,13 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
     return path
   }
 
-  // Looks at the picture the view shows (the model is the light grey; the background, the floor and
-  // its grid are dark or blue) and picks the emptiest place for a box of `size`, near the middle.
-  function findFreeSpot(size: { width: number; height: number }) {
+  // Looks at the picture the view shows (the model is the light grey, or the colour of the measured
+  // stretch once the FFR is calculated: green, yellow or red, never blue; the background, the floor
+  // and its grid are dark or blue) and picks the emptiest place for a box of `size`, near the middle.
+  function findFreeSpot(
+    size: { width: number; height: number },
+    avoid: { x: number; y: number; width: number; height: number }[] = [],
+  ) {
     const canvas = containerRef.current?.querySelector('canvas')
     if (!canvas || canvas.clientWidth === 0 || canvas.clientHeight === 0) return null
     const cell = 4
@@ -1509,8 +1518,8 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
         const r = pixels[k]
         const g = pixels[k + 1]
         const b = pixels[k + 2]
-        const grey = (r + g + b) / 3 > 105 && Math.max(r, g, b) - Math.min(r, g, b) < 30 && pixels[k + 3] > 100
-        line += grey ? 1 : 0
+        // The coloured stretch is the vessel too (Aki 12/16: the slider must not sit on it).
+        line += isVesselPixel(r, g, b, pixels[k + 3]) ? 1 : 0
         sums[(y + 1) * (cols + 1) + (x + 1)] = sums[y * (cols + 1) + (x + 1)] + line
       }
     }
@@ -1528,7 +1537,14 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
         const used = sums[y1 * (cols + 1) + x1] - sums[y0 * (cols + 1) + x1] - sums[y1 * (cols + 1) + x0] + sums[y0 * (cols + 1) + x0]
         const share = used / Math.max((x1 - x0) * (y1 - y0), 1)
         // Empty first; then near the middle across, and not far from it up and down.
-        const cost = share * 100 + Math.abs(cx / cols - 0.5) * 8 + Math.abs(cy / rows - 0.5) * 2
+        // A box laid over one of `avoid` costs as much as lying on the vessel.
+        let covered = 0
+        for (const box of avoid) {
+          const overlapX = Math.min(x1, (box.x + box.width) / cell) - Math.max(x0, box.x / cell)
+          const overlapY = Math.min(y1, (box.y + box.height) / cell) - Math.max(y0, box.y / cell)
+          if (overlapX > 0 && overlapY > 0) covered += (overlapX * overlapY) / Math.max((x1 - x0) * (y1 - y0), 1)
+        }
+        const cost = (share + Math.min(covered, 1)) * 100 + Math.abs(cx / cols - 0.5) * 8 + Math.abs(cy / rows - 0.5) * 2
         if (!best || cost < best.cost) best = { x: (cx / cols) * 100, y: (cy / rows) * 100, cost }
       }
     }
@@ -1573,7 +1589,7 @@ export const ModelCanvas = forwardRef<ModelCanvasHandle, ModelCanvasProps>(funct
       const whole = sweep ? wholeVesselPath(sweep) : null
       setFlowPath(whole ? { ...whole, ffr: flow.ffr } : null)
     },
-    findFreeSpot: (size) => findFreeSpot(size),
+    findFreeSpot: (size, avoid) => findFreeSpot(size, avoid),
     zoomIn: () => zoomBy(0.85),
     zoomOut: () => zoomBy(1.15),
     setTool: (tool) => {

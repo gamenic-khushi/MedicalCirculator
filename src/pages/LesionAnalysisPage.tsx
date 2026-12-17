@@ -499,8 +499,10 @@ function LesionAnalysisPageContent() {
   const { isDismissed: isLesionHintDismissed, dismiss: dismissLesionHint } =
     useGuidanceDismissed('lesion-selection-hint')
   // The depth slider is put in an empty spot near the middle of the view (Aki 11/26), found again each
-  // time ③ is on, when the points are measured again and when the view is zoomed or resized: after
-  // the model has settled, and not while the slider itself is being used.
+  // time ③ is on, when the points are measured again, when the FFR result comes (it colours the
+  // vessel, Aki 12/16) and when the view is zoomed or resized: after the model has settled, and not
+  // while the slider itself is being used.
+  const hasFfrResult = measurement !== null
   useEffect(() => {
     if (activeTool !== 'slice') {
       setDepthSpot(null)
@@ -508,7 +510,15 @@ function LesionAnalysisPageContent() {
     }
     const place = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-      const spot = canvasRef.current?.findFreeSpot({ width: 5.5 * rem, height: 15.5 * rem })
+      // Also off the hints that lie on the view (tagged data-slider-avoid).
+      const view = document.querySelector('canvas')?.getBoundingClientRect()
+      const avoid = view
+        ? [...document.querySelectorAll('[data-slider-avoid]')].map((element) => {
+            const r = element.getBoundingClientRect()
+            return { x: r.left - view.left, y: r.top - view.top, width: r.width, height: r.height }
+          })
+        : []
+      const spot = canvasRef.current?.findFreeSpot({ width: 5.5 * rem, height: 15.5 * rem }, avoid)
       if (spot) setDepthSpot(spot)
     }
     const timer = window.setTimeout(place, 500)
@@ -517,7 +527,7 @@ function LesionAnalysisPageContent() {
       window.clearTimeout(timer)
       window.removeEventListener('resize', place)
     }
-  }, [activeTool, rangeUpdated, sliceAligned, cameraState])
+  }, [activeTool, rangeUpdated, sliceAligned, cameraState, hasFfrResult])
   // The vessel between ① and ② is the colour of the FFR scale at the FFR, the colour the triangle
   // on the bar points at (Aki 12/16), and follows the value when it changes.
   const shownFfr = measurement?.ffrValue
@@ -2334,6 +2344,7 @@ function LesionAnalysisPageContent() {
                     })}
                     {sliceCrossSectionArea == null && (
                       <p
+                        data-slider-avoid
                         className="absolute mt-4 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-3 py-1 text-xs text-gray-600 shadow-sm"
                         style={{ left: `${lineX}%`, top: `${rowY}%` }}
                       >
